@@ -121,6 +121,13 @@ export interface VoteResponse {
   eloChange: { a: number; b: number } | null
 }
 
+/** Returned instead of a vote result when the hourly vote limit is reached. */
+export interface VoteRateLimitedResponse {
+  status: 'rate_limited'
+}
+
+export type SubmitVoteResponse = VoteResponse | VoteRateLimitedResponse
+
 export interface LeaderboardProvider {
   id: string
   displayName: string

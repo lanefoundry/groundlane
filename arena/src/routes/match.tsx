@@ -47,11 +47,20 @@ function MatchPage() {
   async function handleVote(winner: VoteChoice) {
     if (!match || voting) return
     setVoting(true)
+    setError(null)
     try {
       const result = await submitVote({
-        data: { matchId: match.matchId, winner, ip: '' },
+        data: { matchId: match.matchId, winner },
       })
+      if ('status' in result) {
+        setError(
+          "You've reached the hourly vote limit. Please come back later.",
+        )
+        return
+      }
       setVoteResult(result)
+    } catch {
+      setError('Could not record your vote. Please try again.')
     } finally {
       setVoting(false)
     }
@@ -125,7 +134,14 @@ function MatchPage() {
       </div>
 
       {!voteResult ? (
-        <VoteButtons onVote={handleVote} disabled={voting} />
+        <>
+          <VoteButtons onVote={handleVote} disabled={voting} />
+          {error && (
+            <p className="text-center text-sm text-[var(--text-muted)]">
+              {error}
+            </p>
+          )}
+        </>
       ) : (
         <PostVoteReveal
           result={voteResult}

@@ -34,6 +34,18 @@ function parseLimit(raw: string | undefined, fallback: number): number {
   return Number.parseInt(raw.trim(), 10)
 }
 
+/** Design: at most 20 votes per client per hour. */
+export const DEFAULT_VOTES_PER_CLIENT_PER_HOUR = 20
+
+export function parseVoteLimit(env: {
+  ARENA_VOTES_PER_CLIENT_PER_HOUR?: string
+}): number {
+  return parseLimit(
+    env.ARENA_VOTES_PER_CLIENT_PER_HOUR,
+    DEFAULT_VOTES_PER_CLIENT_PER_HOUR,
+  )
+}
+
 export type MatchLimitScope = 'client' | 'global'
 
 /** Returns which limit blocks a new match, or undefined when it may proceed. */

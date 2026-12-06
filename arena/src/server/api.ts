@@ -7,9 +7,9 @@ import type {
   MatchRow,
   ProviderInfo,
   ProviderRow,
+  SubmitVoteResponse,
   Track,
   VoteChoice,
-  VoteResponse,
 } from '#/lib/types'
 import { generateId, voterHash } from './crypto'
 import {
@@ -25,6 +25,7 @@ import {
   exceededMatchLimit,
   HOUR_MS,
   parseMatchLimits,
+  parseVoteLimit,
 } from './rate-limit'
 
 interface D1Env {
@@ -55,6 +56,7 @@ interface ArenaEnv extends D1Env {
   ARENA_ELIGIBLE_PROVIDERS?: string
   ARENA_MATCHES_PER_CLIENT_PER_HOUR?: string
   ARENA_MATCHES_PER_DAY?: string
+  ARENA_VOTES_PER_CLIENT_PER_HOUR?: string
 }
 
 async function getEnv(): Promise<ArenaEnv> {
@@ -67,6 +69,14 @@ async function getEnv(): Promise<ArenaEnv> {
 
 async function getDb(): Promise<D1Env['DB']> {
   return (await getEnv()).DB
+}
+
+/**
+ * Identifies the caller by the address Cloudflare observed, never by anything
+ * the browser sends in the request body, as a daily-salted hash.
+ */
+async function clientHash(): Promise<string> {
+  return voterHash(getRequestHeader('cf-connecting-ip') ?? 'unknown')
 }
 
 // The hostname is only a placeholder when calling through a Service Binding.
@@ -113,9 +123,7 @@ export const createMatch = createServerFn()
     // Count-then-insert is not atomic, so concurrent requests can overshoot
     // slightly; this is a spend guardrail, not an exact quota.
     const startedAt = Date.now()
-    const creatorHash = await voterHash(
-      getRequestHeader('cf-connecting-ip') ?? 'unknown',
-    )
+    const creatorHash = await clientHash()
     const usage = await db
       .prepare(
         `SELECT
@@ -222,18 +230,18 @@ export const createMatch = createServerFn()
 // --- POST /api/match/:id/vote ---
 
 export const submitVote = createServerFn()
-  .validator((data: { matchId: string; winner: string; ip: string }) => {
+  .validator((data: { matchId: string; winner: string }) => {
     if (!data.matchId || !['a', 'b', 'tie', 'both_bad'].includes(data.winner))
       throw new Error('Invalid vote')
     return {
       matchId: data.matchId,
       winner: data.winner as VoteChoice,
-      ip: data.ip ?? '0.0.0.0',
     }
   })
-  .handler(async ({ data }): Promise<VoteResponse> => {
-    const db = await getDb()
-    const { matchId, winner, ip } = data
+  .handler(async ({ data }): Promise<SubmitVoteResponse> => {
+    const env = await getEnv()
+    const db = env.DB
+    const { matchId, winner } = data
 
     const match = await db
       .prepare('SELECT * FROM matches WHERE id = ?')
@@ -243,7 +251,16 @@ export const submitVote = createServerFn()
     if (match.status === 'voted') throw new Error('Already voted')
     if (match.status === 'invalid') throw new Error('Invalid match')
 
-    const hash = await voterHash(ip)
+    const hash = await clientHash()
+
+    const recent = await db
+      .prepare(
+        'SELECT COUNT(*) AS count FROM votes WHERE voter_hash = ? AND voted_at > ?',
+      )
+      .bind(hash, Date.now() - HOUR_MS)
+      .first<{ count: number }>()
+    if ((recent?.count ?? 0) >= parseVoteLimit(env))
+      return { status: 'rate_limited' }
 
     const existing = await db
       .prepare('SELECT id FROM votes WHERE match_id = ? AND voter_hash = ?')

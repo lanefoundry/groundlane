@@ -4,7 +4,14 @@ import {
   DEFAULT_MATCH_LIMITS,
   exceededMatchLimit,
   parseMatchLimits,
+  parseVoteLimit,
 } from '../src/server/rate-limit'
+
+void test('parseVoteLimit defaults to the design limit of 20 per hour', () => {
+  assert.equal(parseVoteLimit({}), 20)
+  assert.equal(parseVoteLimit({ ARENA_VOTES_PER_CLIENT_PER_HOUR: '3' }), 3)
+  assert.equal(parseVoteLimit({ ARENA_VOTES_PER_CLIENT_PER_HOUR: 'none' }), 20)
+})
 
 void test('parseMatchLimits uses defaults and accepts non-negative integers', () => {
   assert.deepEqual(parseMatchLimits({}), DEFAULT_MATCH_LIMITS)
