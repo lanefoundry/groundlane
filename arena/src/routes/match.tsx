@@ -18,13 +18,18 @@ function MatchPage() {
   const [voteResult, setVoteResult] = useState<VoteResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [voting, setVoting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   async function startMatch() {
     setLoading(true)
     setVoteResult(null)
+    setError(null)
     try {
       const result = await createMatch({ data: { track: 'search' } })
       setMatch(result)
+    } catch {
+      setMatch(null)
+      setError('Could not start a match. Please try again.')
     } finally {
       setLoading(false)
     }
@@ -58,6 +63,25 @@ function MatchPage() {
           className="rounded-xl bg-[var(--accent)] px-8 py-4 text-lg font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-50"
         >
           {loading ? 'Loading…' : 'Start Match'}
+        </button>
+        {error && <p className="text-sm text-[var(--text-muted)]">{error}</p>}
+      </div>
+    )
+  }
+
+  if (match.status === 'invalid') {
+    return (
+      <div className="flex flex-col items-center gap-8 py-16">
+        <p className="text-[var(--text-muted)]">
+          One provider failed to respond. This match won't count — try another.
+        </p>
+        <button
+          type="button"
+          onClick={startMatch}
+          disabled={loading}
+          className="rounded-xl bg-[var(--accent)] px-8 py-4 text-lg font-semibold text-white transition-colors hover:bg-[var(--accent-hover)] disabled:opacity-50"
+        >
+          {loading ? 'Loading…' : 'Try another'}
         </button>
       </div>
     )

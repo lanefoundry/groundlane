@@ -86,6 +86,8 @@ export interface NewMatchRequest {
 export interface NewMatchResponse {
   matchId: string
   track: Track
+  /** 'invalid' when a provider failed; the match is not votable. */
+  status: 'pending' | 'invalid'
   queryId: string
   queryText: string
   resultA: NormalizedSearchResult[]

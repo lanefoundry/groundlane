@@ -11,6 +11,17 @@
       "database_id": "TODO_CREATE_D1_DATABASE"
     }
   ],
+  // Match creation calls Groundlane's web_search through this binding.
+  // Also required: `wrangler secret put GROUNDLANE_AUTH_TOKEN`.
+  // Optional vars: GROUNDLANE_MCP_URL (call over HTTP instead of the binding,
+  // e.g. for local dev) and ARENA_ELIGIBLE_PROVIDERS (comma-separated ids of
+  // providers the Groundlane deployment actually has credentials for).
+  "services": [
+    {
+      "binding": "GROUNDLANE",
+      "service": "groundlane"
+    }
+  ],
   "r2_buckets": [
     {
       "binding": "FIXTURES",

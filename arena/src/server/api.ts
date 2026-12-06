@@ -11,7 +11,13 @@ import type {
   VoteResponse,
 } from '#/lib/types'
 import { generateId, voterHash } from './crypto'
-import { normalizeSearchResults } from './normalize'
+import {
+  createGroundlaneSearch,
+  evaluateMatch,
+  type ProviderSearch,
+  parseEligibleProviders,
+} from './dispatch'
+import { pickSearchFixture, SEARCH_FIXTURE_VERSION } from './fixtures'
 import { selectPair } from './pairing'
 
 interface D1Env {
@@ -30,12 +36,52 @@ interface D1Env {
   }
 }
 
-async function getDb(): Promise<D1Env['DB']> {
+interface ArenaEnv extends D1Env {
+  /** Service Binding to the Groundlane Worker (production). */
+  GROUNDLANE?: {
+    fetch: (input: string, init: RequestInit) => Promise<Response>
+  }
+  /** Groundlane MCP endpoint over HTTP; takes precedence over the binding. */
+  GROUNDLANE_MCP_URL?: string
+  GROUNDLANE_AUTH_TOKEN?: string
+  /** Optional comma-separated allowlist of provider ids to pair. */
+  ARENA_ELIGIBLE_PROVIDERS?: string
+}
+
+async function getEnv(): Promise<ArenaEnv> {
   // @ts-expect-error cloudflare:workers module available at runtime
   const mod: Record<string, unknown> = await import('cloudflare:workers')
-  const env = mod.env as D1Env | undefined
+  const env = mod.env as ArenaEnv | undefined
   if (!env?.DB) throw new Error('D1 database not configured')
-  return env.DB
+  return env
+}
+
+async function getDb(): Promise<D1Env['DB']> {
+  return (await getEnv()).DB
+}
+
+// The hostname is only a placeholder when calling through a Service Binding.
+const SERVICE_BINDING_MCP_URL = 'https://groundlane.internal/mcp'
+
+function groundlaneSearchFromEnv(env: ArenaEnv): ProviderSearch {
+  const authToken = env.GROUNDLANE_AUTH_TOKEN?.trim()
+  if (!authToken) throw new Error('GROUNDLANE_AUTH_TOKEN is not configured')
+  // An explicit URL wins so local dev can target any deployment over HTTP.
+  const url = env.GROUNDLANE_MCP_URL?.trim()
+  if (url) {
+    return createGroundlaneSearch({
+      endpoint: url,
+      authToken,
+      fetch: (input, init) => fetch(input, init),
+    })
+  }
+  const binding = env.GROUNDLANE
+  if (!binding) throw new Error('GROUNDLANE_MCP_URL is not configured')
+  return createGroundlaneSearch({
+    endpoint: SERVICE_BINDING_MCP_URL,
+    authToken,
+    fetch: (input, init) => binding.fetch(input, init),
+  })
 }
 
 // --- POST /api/match/new ---
@@ -47,75 +93,95 @@ export const createMatch = createServerFn()
     return { track: data.track as Track }
   })
   .handler(async ({ data }): Promise<NewMatchResponse> => {
-    const db = await getDb()
+    const env = await getEnv()
+    const db = env.DB
     const { track } = data
+    if (track !== 'search')
+      throw new Error('Only the search track is available')
+    const search = groundlaneSearchFromEnv(env)
 
     const { results: providers } = await db
       .prepare('SELECT * FROM providers WHERE opted_out = 0')
       .all<ProviderRow>()
+    const allowed = parseEligibleProviders(env.ARENA_ELIGIBLE_PROVIDERS)
+    const candidates = allowed
+      ? providers.filter((p) => allowed.has(p.id))
+      : providers
 
-    const pair = selectPair(providers, track)
+    const pair = selectPair(candidates, track)
     if (!pair) throw new Error('Not enough eligible providers')
 
+    // "A" and "B" below are the sides as displayed to the voter.
+    const sideA = pair.positionSwap ? pair.providerB : pair.providerA
+    const sideB = pair.positionSwap ? pair.providerA : pair.providerB
+
+    const fixture = pickSearchFixture()
+    const [outcomeA, outcomeB] = await Promise.all([
+      search(sideA.id, fixture.query),
+      search(sideB.id, fixture.query),
+    ])
+    const evaluation = evaluateMatch(
+      { providerId: sideA.id, outcome: outcomeA },
+      { providerId: sideB.id, outcome: outcomeB },
+    )
+
     const matchId = generateId()
-    const queryId = 'fixture-placeholder'
-    const queryText = 'What is the Cloudflare Workers size limit?'
-    const fixtureVersion = 'v2026Q3'
+    const createdAt = Date.now()
+    const resultA = evaluation.status === 'pending' ? evaluation.resultA : []
+    const resultB = evaluation.status === 'pending' ? evaluation.resultB : []
 
-    const mockResultsA = [
-      {
-        title: 'Workers Limits',
-        snippet: 'Worker size limit is 10 MB for bundled scripts.',
-        url: 'https://developers.cloudflare.com/workers/platform/limits/',
-      },
+    const statements: unknown[] = [
+      db
+        .prepare(
+          `INSERT INTO matches (id, track, query_id, fixture_version, provider_a, provider_b, position_swap, result_a, result_b, status, latency_a_ms, latency_b_ms, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          matchId,
+          track,
+          fixture.id,
+          SEARCH_FIXTURE_VERSION,
+          sideA.id,
+          sideB.id,
+          pair.positionSwap ? 1 : 0,
+          JSON.stringify(resultA),
+          JSON.stringify(resultB),
+          evaluation.status,
+          outcomeA.latencyMs,
+          outcomeB.latencyMs,
+          createdAt,
+        ),
     ]
-    const mockResultsB = [
-      {
-        title: 'Cloudflare Workers',
-        snippet: 'Maximum worker size: 10MB compressed.',
-        url: 'https://docs.cloudflare.com/workers/limits',
-      },
-    ]
-
-    const resultA = normalizeSearchResults(mockResultsA)
-    const resultB = normalizeSearchResults(mockResultsB)
-
-    const displayA = pair.positionSwap ? resultB : resultA
-    const displayB = pair.positionSwap ? resultA : resultB
-    const dbProviderA = pair.positionSwap
-      ? pair.providerB.id
-      : pair.providerA.id
-    const dbProviderB = pair.positionSwap
-      ? pair.providerA.id
-      : pair.providerB.id
-
-    await db
-      .prepare(
-        `INSERT INTO matches (id, track, query_id, fixture_version, provider_a, provider_b, position_swap, result_a, result_b, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
-      )
-      .bind(
-        matchId,
-        track,
-        queryId,
-        fixtureVersion,
-        dbProviderA,
-        dbProviderB,
-        pair.positionSwap ? 1 : 0,
-        JSON.stringify(displayA),
-        JSON.stringify(displayB),
-        Date.now(),
-      )
-      .run()
+    if (evaluation.status === 'invalid') {
+      for (const failure of evaluation.failures) {
+        statements.push(
+          db
+            .prepare(
+              `INSERT INTO match_failures (id, match_id, provider_id, error_code, error_message, failed_at)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(
+              generateId(),
+              matchId,
+              failure.providerId,
+              failure.errorCode,
+              failure.errorMessage,
+              createdAt,
+            ),
+        )
+      }
+    }
+    await db.batch(statements)
 
     return {
       matchId,
       track,
-      queryId,
-      queryText,
-      resultA: displayA,
-      resultB: displayB,
-      createdAt: Date.now(),
+      status: evaluation.status,
+      queryId: fixture.id,
+      queryText: fixture.query,
+      resultA,
+      resultB,
+      createdAt,
     }
   })
 
