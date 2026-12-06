@@ -31,6 +31,7 @@ export interface MatchRow {
   latency_a_ms: number | null
   latency_b_ms: number | null
   created_at: number
+  creator_hash: string | null
 }
 
 export interface VoteRow {
@@ -94,6 +95,15 @@ export interface NewMatchResponse {
   resultB: NormalizedSearchResult[]
   createdAt: number
 }
+
+/** Returned instead of a match when a creation limit is reached. */
+export interface MatchRateLimitedResponse {
+  status: 'rate_limited'
+  /** 'client': this visitor's hourly limit. 'global': the site's daily cap. */
+  scope: 'client' | 'global'
+}
+
+export type CreateMatchResponse = NewMatchResponse | MatchRateLimitedResponse
 
 export interface VoteRequest {
   winner: VoteChoice

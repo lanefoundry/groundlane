@@ -1,9 +1,10 @@
 import { createServerFn } from '@tanstack/react-start'
+import { getRequestHeader } from '@tanstack/react-start/server'
 import { calculateEloChange } from '#/lib/elo'
 import type {
+  CreateMatchResponse,
   LeaderboardResponse,
   MatchRow,
-  NewMatchResponse,
   ProviderInfo,
   ProviderRow,
   Track,
@@ -19,6 +20,12 @@ import {
 } from './dispatch'
 import { pickSearchFixture, SEARCH_FIXTURE_VERSION } from './fixtures'
 import { selectPair } from './pairing'
+import {
+  DAY_MS,
+  exceededMatchLimit,
+  HOUR_MS,
+  parseMatchLimits,
+} from './rate-limit'
 
 interface D1Env {
   DB: {
@@ -46,6 +53,8 @@ interface ArenaEnv extends D1Env {
   GROUNDLANE_AUTH_TOKEN?: string
   /** Optional comma-separated allowlist of provider ids to pair. */
   ARENA_ELIGIBLE_PROVIDERS?: string
+  ARENA_MATCHES_PER_CLIENT_PER_HOUR?: string
+  ARENA_MATCHES_PER_DAY?: string
 }
 
 async function getEnv(): Promise<ArenaEnv> {
@@ -92,13 +101,37 @@ export const createMatch = createServerFn()
       throw new Error('Invalid track')
     return { track: data.track as Track }
   })
-  .handler(async ({ data }): Promise<NewMatchResponse> => {
+  .handler(async ({ data }): Promise<CreateMatchResponse> => {
     const env = await getEnv()
     const db = env.DB
     const { track } = data
     if (track !== 'search')
       throw new Error('Only the search track is available')
     const search = groundlaneSearchFromEnv(env)
+
+    // Checked before dispatch: every match spends two provider requests.
+    // Count-then-insert is not atomic, so concurrent requests can overshoot
+    // slightly; this is a spend guardrail, not an exact quota.
+    const startedAt = Date.now()
+    const creatorHash = await voterHash(
+      getRequestHeader('cf-connecting-ip') ?? 'unknown',
+    )
+    const usage = await db
+      .prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM matches WHERE creator_hash = ? AND created_at > ?) AS by_client,
+           (SELECT COUNT(*) FROM matches WHERE created_at > ?) AS total`,
+      )
+      .bind(creatorHash, startedAt - HOUR_MS, startedAt - DAY_MS)
+      .first<{ by_client: number; total: number }>()
+    const limitScope = exceededMatchLimit(
+      {
+        byClientLastHour: usage?.by_client ?? 0,
+        totalLastDay: usage?.total ?? 0,
+      },
+      parseMatchLimits(env),
+    )
+    if (limitScope) return { status: 'rate_limited', scope: limitScope }
 
     const { results: providers } = await db
       .prepare('SELECT * FROM providers WHERE opted_out = 0')
@@ -133,8 +166,8 @@ export const createMatch = createServerFn()
     const statements: unknown[] = [
       db
         .prepare(
-          `INSERT INTO matches (id, track, query_id, fixture_version, provider_a, provider_b, position_swap, result_a, result_b, status, latency_a_ms, latency_b_ms, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO matches (id, track, query_id, fixture_version, provider_a, provider_b, position_swap, result_a, result_b, status, latency_a_ms, latency_b_ms, created_at, creator_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           matchId,
@@ -150,6 +183,7 @@ export const createMatch = createServerFn()
           outcomeA.latencyMs,
           outcomeB.latencyMs,
           createdAt,
+          creatorHash,
         ),
     ]
     if (evaluation.status === 'invalid') {

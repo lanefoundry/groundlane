@@ -26,6 +26,15 @@ function MatchPage() {
     setError(null)
     try {
       const result = await createMatch({ data: { track: 'search' } })
+      if (result.status === 'rate_limited') {
+        setMatch(null)
+        setError(
+          result.scope === 'client'
+            ? "You've reached the hourly match limit. Please come back later."
+            : 'The arena has reached its daily match limit. Please come back tomorrow.',
+        )
+        return
+      }
       setMatch(result)
     } catch {
       setMatch(null)
