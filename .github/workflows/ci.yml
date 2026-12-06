@@ -77,3 +77,38 @@ jobs:
         run: |
           test -n "$GROUNDLANE_AUTH_TOKEN" || { echo "Missing GitHub environment secret: GROUNDLANE_AUTH_TOKEN" >&2; exit 1; }
           pnpm run smoke:retry
+
+  deploy-arena:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # Arena calls Groundlane through a Service Binding, so deploy it after Groundlane.
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    concurrency:
+      group: groundlane-arena-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Apply Arena D1 migrations
+        working-directory: arena
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm exec wrangler d1 migrations apply arena-db --remote
+      - name: Deploy Arena
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm --filter groundlane-arena run deploy
+      - name: Arena smoke
+        run: |
+          status=$(curl -s -o /dev/null -w "%{http_code}" https://groundlane-arena.vincent-xu-work.workers.dev/)
+          echo "Arena homepage HTTP $status"
+          test "$status" = "200"
