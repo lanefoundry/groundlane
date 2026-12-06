@@ -42,7 +42,8 @@ async function getDb(): Promise<D1Env['DB']> {
 
 export const createMatch = createServerFn()
   .validator((data: { track: string }) => {
-    if (!['search', 'extraction', 'document'].includes(data.track)) throw new Error('Invalid track')
+    if (!['search', 'extraction', 'document'].includes(data.track))
+      throw new Error('Invalid track')
     return { track: data.track as Track }
   })
   .handler(async ({ data }): Promise<NewMatchResponse> => {
@@ -62,10 +63,18 @@ export const createMatch = createServerFn()
     const fixtureVersion = 'v2026Q3'
 
     const mockResultsA = [
-      { title: 'Workers Limits', snippet: 'Worker size limit is 10 MB for bundled scripts.', url: 'https://developers.cloudflare.com/workers/platform/limits/' },
+      {
+        title: 'Workers Limits',
+        snippet: 'Worker size limit is 10 MB for bundled scripts.',
+        url: 'https://developers.cloudflare.com/workers/platform/limits/',
+      },
     ]
     const mockResultsB = [
-      { title: 'Cloudflare Workers', snippet: 'Maximum worker size: 10MB compressed.', url: 'https://docs.cloudflare.com/workers/limits' },
+      {
+        title: 'Cloudflare Workers',
+        snippet: 'Maximum worker size: 10MB compressed.',
+        url: 'https://docs.cloudflare.com/workers/limits',
+      },
     ]
 
     const resultA = normalizeSearchResults(mockResultsA)
@@ -73,8 +82,12 @@ export const createMatch = createServerFn()
 
     const displayA = pair.positionSwap ? resultB : resultA
     const displayB = pair.positionSwap ? resultA : resultB
-    const dbProviderA = pair.positionSwap ? pair.providerB.id : pair.providerA.id
-    const dbProviderB = pair.positionSwap ? pair.providerA.id : pair.providerB.id
+    const dbProviderA = pair.positionSwap
+      ? pair.providerB.id
+      : pair.providerA.id
+    const dbProviderB = pair.positionSwap
+      ? pair.providerA.id
+      : pair.providerB.id
 
     await db
       .prepare(
@@ -110,14 +123,22 @@ export const createMatch = createServerFn()
 
 export const submitVote = createServerFn()
   .validator((data: { matchId: string; winner: string; ip: string }) => {
-    if (!data.matchId || !['a', 'b', 'tie', 'both_bad'].includes(data.winner)) throw new Error('Invalid vote')
-    return { matchId: data.matchId, winner: data.winner as VoteChoice, ip: data.ip ?? '0.0.0.0' }
+    if (!data.matchId || !['a', 'b', 'tie', 'both_bad'].includes(data.winner))
+      throw new Error('Invalid vote')
+    return {
+      matchId: data.matchId,
+      winner: data.winner as VoteChoice,
+      ip: data.ip ?? '0.0.0.0',
+    }
   })
   .handler(async ({ data }): Promise<VoteResponse> => {
     const db = await getDb()
     const { matchId, winner, ip } = data
 
-    const match = await db.prepare('SELECT * FROM matches WHERE id = ?').bind(matchId).first<MatchRow>()
+    const match = await db
+      .prepare('SELECT * FROM matches WHERE id = ?')
+      .bind(matchId)
+      .first<MatchRow>()
     if (!match) throw new Error('Match not found')
     if (match.status === 'voted') throw new Error('Already voted')
     if (match.status === 'invalid') throw new Error('Invalid match')
@@ -130,8 +151,14 @@ export const submitVote = createServerFn()
       .first<{ id: string }>()
     if (existing) throw new Error('Already voted on this match')
 
-    const providerA = await db.prepare('SELECT * FROM providers WHERE id = ?').bind(match.provider_a).first<ProviderRow>()
-    const providerB = await db.prepare('SELECT * FROM providers WHERE id = ?').bind(match.provider_b).first<ProviderRow>()
+    const providerA = await db
+      .prepare('SELECT * FROM providers WHERE id = ?')
+      .bind(match.provider_a)
+      .first<ProviderRow>()
+    const providerB = await db
+      .prepare('SELECT * FROM providers WHERE id = ?')
+      .bind(match.provider_b)
+      .first<ProviderRow>()
     if (!providerA || !providerB) throw new Error('Provider not found')
 
     const track = match.track
@@ -146,14 +173,28 @@ export const submitVote = createServerFn()
     const now = Date.now()
 
     const stmts = [
-      db.prepare('INSERT INTO votes (id, match_id, winner, voter_hash, voted_at) VALUES (?, ?, ?, ?, ?)').bind(voteId, matchId, winner, hash, now),
-      db.prepare("UPDATE matches SET status = 'voted' WHERE id = ?").bind(matchId),
+      db
+        .prepare(
+          'INSERT INTO votes (id, match_id, winner, voter_hash, voted_at) VALUES (?, ?, ?, ?, ?)',
+        )
+        .bind(voteId, matchId, winner, hash, now),
+      db
+        .prepare("UPDATE matches SET status = 'voted' WHERE id = ?")
+        .bind(matchId),
     ]
 
     if (eloChange) {
       stmts.push(
-        db.prepare(`UPDATE providers SET elo_${track} = elo_${track} + ?, votes_${track} = votes_${track} + 1 WHERE id = ?`).bind(eloChange.deltaA, match.provider_a),
-        db.prepare(`UPDATE providers SET elo_${track} = elo_${track} + ?, votes_${track} = votes_${track} + 1 WHERE id = ?`).bind(eloChange.deltaB, match.provider_b),
+        db
+          .prepare(
+            `UPDATE providers SET elo_${track} = elo_${track} + ?, votes_${track} = votes_${track} + 1 WHERE id = ?`,
+          )
+          .bind(eloChange.deltaA, match.provider_a),
+        db
+          .prepare(
+            `UPDATE providers SET elo_${track} = elo_${track} + ?, votes_${track} = votes_${track} + 1 WHERE id = ?`,
+          )
+          .bind(eloChange.deltaB, match.provider_b),
       )
     }
 
@@ -168,7 +209,9 @@ export const submitVote = createServerFn()
       latencyB_ms: match.latency_b_ms,
       estimatedCostA_usd: providerA.estimated_cost_per_call_usd,
       estimatedCostB_usd: providerB.estimated_cost_per_call_usd,
-      eloChange: eloChange ? { a: eloChange.deltaA, b: eloChange.deltaB } : null,
+      eloChange: eloChange
+        ? { a: eloChange.deltaA, b: eloChange.deltaB }
+        : null,
     }
   })
 
@@ -177,7 +220,8 @@ export const submitVote = createServerFn()
 export const getLeaderboard = createServerFn()
   .validator((data: { track?: string }) => {
     const track = data.track ?? 'search'
-    if (!['search', 'extraction', 'document'].includes(track)) throw new Error('Invalid track')
+    if (!['search', 'extraction', 'document'].includes(track))
+      throw new Error('Invalid track')
     return { track: track as Track }
   })
   .handler(async ({ data }): Promise<LeaderboardResponse> => {
@@ -188,7 +232,9 @@ export const getLeaderboard = createServerFn()
       .prepare('SELECT * FROM providers WHERE opted_out = 0')
       .all<ProviderRow>()
 
-    const sorted = [...providers].sort((a, b) => eloForTrack(b, track) - eloForTrack(a, track))
+    const sorted = [...providers].sort(
+      (a, b) => eloForTrack(b, track) - eloForTrack(a, track),
+    )
 
     return {
       track,
@@ -212,22 +258,28 @@ export const getLeaderboard = createServerFn()
 
 // --- GET /api/providers ---
 
-export const getProviders = createServerFn().handler(async (): Promise<{ providers: ProviderInfo[] }> => {
-  const db = await getDb()
-  const { results: providers } = await db.prepare('SELECT * FROM providers').all<ProviderRow>()
+export const getProviders = createServerFn().handler(
+  async (): Promise<{ providers: ProviderInfo[] }> => {
+    const db = await getDb()
+    const { results: providers } = await db
+      .prepare('SELECT * FROM providers')
+      .all<ProviderRow>()
 
-  return {
-    providers: providers.map((p): ProviderInfo => ({
-      id: p.id,
-      displayName: p.display_name,
-      tracks: ['search'] as Track[],
-      eligible: !p.opted_out,
-      optedOut: p.opted_out === 1,
-      pricingModel: p.pricing_model,
-      estimatedCostPerCall_usd: p.estimated_cost_per_call_usd,
-    })),
-  }
-})
+    return {
+      providers: providers.map(
+        (p): ProviderInfo => ({
+          id: p.id,
+          displayName: p.display_name,
+          tracks: ['search'] as Track[],
+          eligible: !p.opted_out,
+          optedOut: p.opted_out === 1,
+          pricingModel: p.pricing_model,
+          estimatedCostPerCall_usd: p.estimated_cost_per_call_usd,
+        }),
+      ),
+    }
+  },
+)
 
 // --- Helpers ---
 

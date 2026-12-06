@@ -145,7 +145,12 @@ export interface ProviderInfo {
 export interface SearchFixture {
   id: string
   query: string
-  stratum: 'factual' | 'current_events' | 'technical_docs' | 'multi_hop' | 'ambiguous'
+  stratum:
+    | 'factual'
+    | 'current_events'
+    | 'technical_docs'
+    | 'multi_hop'
+    | 'ambiguous'
   groundTruth: {
     answer: string
     sourceUrls: string[]

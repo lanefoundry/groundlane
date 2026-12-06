@@ -11,13 +11,18 @@ function isRawSearchItem(value: unknown): value is RawSearchItem {
   return typeof value === 'object' && value !== null
 }
 
-export function normalizeSearchResults(raw: unknown[]): NormalizedSearchResult[] {
+export function normalizeSearchResults(
+  raw: unknown[],
+): NormalizedSearchResult[] {
   return raw
     .filter(isRawSearchItem)
     .slice(0, 5)
     .map((item) => ({
       title: truncate(String(item.title ?? ''), 80),
-      snippet: truncate(stripFormatting(String(item.snippet ?? item.description ?? '')), 200),
+      snippet: truncate(
+        stripFormatting(String(item.snippet ?? item.description ?? '')),
+        200,
+      ),
       domain: extractDomain(String(item.url ?? '')),
     }))
 }

@@ -14,8 +14,8 @@ function HomePage() {
           is actually better?
         </h1>
         <p className="text-lg text-[var(--text-muted)]">
-          Compare search providers side-by-side in blind evaluations.
-          Your votes build a community-driven leaderboard.
+          Compare search providers side-by-side in blind evaluations. Your votes
+          build a community-driven leaderboard.
         </p>
       </section>
 
@@ -35,9 +35,21 @@ function HomePage() {
       <section className="w-full max-w-3xl">
         <h2 className="mb-4 text-center text-xl font-semibold">How it works</h2>
         <div className="grid gap-4 sm:grid-cols-3">
-          <Step number={1} title="Same query, two providers" description="We send the same search query to two randomly selected providers." />
-          <Step number={2} title="You pick the winner" description="Results are shown anonymously as A and B. Vote for the better one, or call it a tie." />
-          <Step number={3} title="Elo ratings update" description="Votes feed an Elo rating system. The leaderboard reflects real human preferences." />
+          <Step
+            number={1}
+            title="Same query, two providers"
+            description="We send the same search query to two randomly selected providers."
+          />
+          <Step
+            number={2}
+            title="You pick the winner"
+            description="Results are shown anonymously as A and B. Vote for the better one, or call it a tie."
+          />
+          <Step
+            number={3}
+            title="Elo ratings update"
+            description="Votes feed an Elo rating system. The leaderboard reflects real human preferences."
+          />
         </div>
       </section>
     </div>
@@ -47,13 +59,23 @@ function HomePage() {
 function StatCard({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-6 text-center shadow-[var(--shadow)]">
-      <div className="font-[var(--font-display)] text-3xl font-bold text-[var(--text-heading)]">{value}</div>
+      <div className="font-[var(--font-display)] text-3xl font-bold text-[var(--text-heading)]">
+        {value}
+      </div>
       <div className="mt-1 text-sm text-[var(--text-muted)]">{label}</div>
     </div>
   )
 }
 
-function Step({ number, title, description }: { number: number; title: string; description: string }) {
+function Step({
+  number,
+  title,
+  description,
+}: {
+  number: number
+  title: string
+  description: string
+}) {
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow)]">
       <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-soft)] font-[var(--font-mono)] text-sm font-bold text-[var(--accent)]">

@@ -6,7 +6,10 @@ interface PairResult {
   positionSwap: boolean
 }
 
-export function selectPair(providers: ProviderRow[], track: Track): PairResult | null {
+export function selectPair(
+  providers: ProviderRow[],
+  track: Track,
+): PairResult | null {
   const eligible = providers.filter((p) => !p.opted_out)
   if (eligible.length < 2) return null
 
@@ -36,16 +39,25 @@ export function selectPair(providers: ProviderRow[], track: Track): PairResult |
     attempts++
   }
 
-  const [a, b] = eligible.sort(() => Math.random() - 0.5).slice(0, 2) as [ProviderRow, ProviderRow]
+  const [a, b] = eligible.sort(() => Math.random() - 0.5).slice(0, 2) as [
+    ProviderRow,
+    ProviderRow,
+  ]
   return { providerA: a, providerB: b, positionSwap: Math.random() > 0.5 }
 }
 
-function eloField(p: ProviderRow, track: Track, prefix: 'elo' | 'votes'): number {
+function eloField(
+  p: ProviderRow,
+  track: Track,
+  prefix: 'elo' | 'votes',
+): number {
   const key = `${prefix}_${track}` as keyof ProviderRow
   return p[key] as number
 }
 
 function isTopFive(p: ProviderRow, all: ProviderRow[], track: Track): boolean {
-  const sorted = [...all].sort((a, b) => eloField(b, track, 'elo') - eloField(a, track, 'elo'))
+  const sorted = [...all].sort(
+    (a, b) => eloField(b, track, 'elo') - eloField(a, track, 'elo'),
+  )
   return sorted.indexOf(p) < 5
 }
