@@ -8,7 +8,7 @@
     {
       "binding": "DB",
       "database_name": "arena-db",
-      "database_id": "TODO_CREATE_D1_DATABASE"
+      "database_id": "b7e3c4fc-f214-4cf5-9461-42a71deeeab2"
     }
   ],
   // Match creation calls Groundlane's web_search through this binding.
@@ -20,9 +20,11 @@
   // (default 50; each match spends two provider requests), and
   // ARENA_VOTES_PER_CLIENT_PER_HOUR (default 20).
   "vars": {
-    // Providers the production Groundlane deployment has working credentials
-    // for. Others would make every match they are paired into invalid.
-    "ARENA_ELIGIBLE_PROVIDERS": "tavily,exa,brave"
+    // Providers verified to return results through the production Groundlane
+    // deployment (2026-12-06). Others would make every match they are paired
+    // into invalid; parallel was being rejected upstream at the time. exa was
+    // re-added after its key was fixed and re-verified the same day.
+    "ARENA_ELIGIBLE_PROVIDERS": "tavily,exa,brave,browserbase"
   },
   "services": [
     {
