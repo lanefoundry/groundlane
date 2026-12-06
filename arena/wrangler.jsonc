@@ -23,8 +23,9 @@
     // Providers verified to return results through the production Groundlane
     // deployment (2026-12-06). Others would make every match they are paired
     // into invalid; parallel was being rejected upstream at the time. exa was
-    // re-added after its key was fixed and re-verified the same day.
-    "ARENA_ELIGIBLE_PROVIDERS": "tavily,exa,brave,browserbase"
+    // re-added after its key was fixed and re-verified the same day. you runs on
+    // the keyless free profile (100 requests/day) since the paid credit ran out.
+    "ARENA_ELIGIBLE_PROVIDERS": "tavily,exa,brave,browserbase,you"
   },
   "services": [
     {
