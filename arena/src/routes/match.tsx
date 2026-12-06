@@ -301,6 +301,12 @@ function PostVoteReveal({
           )}
         </div>
       </div>
+      {result.underReview && (
+        <div className="text-xs text-[var(--text-muted)]">
+          Your vote was recorded and is held for review before it affects the
+          leaderboard.
+        </div>
+      )}
       {result.eloChange && (
         <div className="text-xs text-[var(--text-muted)]">
           Elo: A {result.eloChange.a >= 0 ? '+' : ''}

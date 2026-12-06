@@ -8,8 +8,8 @@ import {
 } from '../src/server/dispatch'
 import {
   pickSearchFixture,
-  SEARCH_FIXTURES,
   SEARCH_FIXTURE_VERSION,
+  SEARCH_FIXTURES,
 } from '../src/server/fixtures'
 
 const ENDPOINT = 'https://groundlane.example/mcp'
@@ -217,7 +217,11 @@ void test('evaluateMatch is invalid when a provider fails or returns nothing', (
   assert.deepEqual(evaluation, {
     status: 'invalid',
     failures: [
-      { providerId: 'serpapi', errorCode: 'RATE_LIMITED', errorMessage: 'limit' },
+      {
+        providerId: 'serpapi',
+        errorCode: 'RATE_LIMITED',
+        errorMessage: 'limit',
+      },
       {
         providerId: 'exa',
         errorCode: 'EMPTY_RESULTS',

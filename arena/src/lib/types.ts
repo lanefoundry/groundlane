@@ -119,6 +119,8 @@ export interface VoteResponse {
   estimatedCostA_usd: number | null
   estimatedCostB_usd: number | null
   eloChange: { a: number; b: number } | null
+  /** True when the vote was held for review and did not move ratings. */
+  underReview: boolean
 }
 
 /** Returned instead of a vote result when the hourly vote limit is reached. */
