@@ -529,6 +529,7 @@ void test("PRD 664: idempotent create reuses same job", async () => {
     credentialBinding: { credentialId: "cred-1", boundAt: "2026-01-15T00:00:00Z" },
     sourceSnapshot: { contentHash: "hash-abc", capturedAt: "2026-01-15T00:00:00Z", expiresAt: "2026-12-31T23:59:59Z", revoked: false as const },
     createdAt: "2026-01-15T00:00:00Z",
+    now: new Date("2026-01-15T00:00:00Z"),
     expiresAt: "2026-12-31T23:59:59Z",
   };
   const first = manager.create(input);
@@ -550,6 +551,7 @@ void test("PRD 664: snapshot expiry is min of source/job/policy", async () => {
     credentialBinding: { credentialId: "cred-1", boundAt: "2026-01-15T00:00:00Z" },
     sourceSnapshot: { contentHash: "hash-snap", capturedAt: "2026-01-15T00:00:00Z", expiresAt: "2026-03-01T00:00:00.000Z", revoked: false as const },
     createdAt: "2026-01-15T00:00:00Z",
+    now: new Date("2026-01-15T00:00:00Z"),
     expiresAt: "2026-12-01T00:00:00.000Z",
     policyCapExpiresAt: "2026-06-01T00:00:00.000Z",
   });
@@ -568,6 +570,7 @@ void test("PRD 664: disconnect resume does not cancel job", async () => {
     credentialBinding: { credentialId: "cred-1", boundAt: "2026-01-15T00:00:00Z" },
     sourceSnapshot: { contentHash: "hash-disc", capturedAt: "2026-01-15T00:00:00Z", expiresAt: "2026-12-31T23:59:59Z", revoked: false as const },
     createdAt: "2026-01-15T00:00:00Z",
+    now: new Date("2026-01-15T00:00:00Z"),
     expiresAt: "2026-12-31T23:59:59Z",
   });
   manager.transition(created.job.jobId, "owner-1", "running", new Date("2026-02-01T00:00:00Z"));
@@ -587,6 +590,7 @@ void test("PRD 664: three cancels are independent, upstream needs ack", async ()
     credentialBinding: { credentialId: "cred-1", boundAt: "2026-01-15T00:00:00Z" },
     sourceSnapshot: { contentHash: hash, capturedAt: "2026-01-15T00:00:00Z", expiresAt: "2026-12-31T23:59:59Z", revoked: false as const },
     createdAt: "2026-01-15T00:00:00Z",
+    now: new Date("2026-01-15T00:00:00Z"),
     expiresAt: "2026-12-31T23:59:59Z",
   }).job.jobId;
   const now = new Date("2026-02-01T00:00:00Z");
@@ -633,6 +637,7 @@ void test("PRD 664: sync and async share ExecutionResult schema", async () => {
     credentialBinding: { credentialId: "cred-1", boundAt: "2026-01-15T00:00:00Z" },
     sourceSnapshot: { contentHash: "h-async", capturedAt: "2026-01-15T00:00:00Z", expiresAt: "2026-12-31T23:59:59Z", revoked: false as const },
     createdAt: "2026-01-15T00:00:00Z",
+    now: new Date("2026-01-15T00:00:00Z"),
     expiresAt: "2026-12-31T23:59:59Z",
   });
   const asyncRes = manager.buildAsyncResult(created.job, ["markdown"]);
