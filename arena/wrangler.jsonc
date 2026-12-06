@@ -22,8 +22,9 @@
   "vars": {
     // Providers verified to return results through the production Groundlane
     // deployment (2026-12-06). Others would make every match they are paired
-    // into invalid; exa and parallel were being rejected upstream at the time.
-    "ARENA_ELIGIBLE_PROVIDERS": "tavily,brave,browserbase"
+    // into invalid; parallel was being rejected upstream at the time. exa was
+    // re-added after its key was fixed and re-verified the same day.
+    "ARENA_ELIGIBLE_PROVIDERS": "tavily,exa,brave,browserbase"
   },
   "services": [
     {
