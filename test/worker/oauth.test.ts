@@ -110,7 +110,7 @@ void test("DCR application type and redirect policy is explicit", () => {
 
 void test("configured DCR rejects omitted and mismatched application types", async () => {
   const { env } = makeEnv(() => Promise.resolve(new Response("unused")));
-  const provider = buildOAuthProvider(subtle);
+  const provider = buildOAuthProvider(subtle, "https://groundlane.test/mcp");
   for (const body of [
     { redirect_uris: ["https://client.example/callback"], token_endpoint_auth_method: "none" },
     {
@@ -142,7 +142,7 @@ void test("OAuth metadata keeps issuer, resource, RFC 9207, and CIMD consistent"
   });
   try {
     const { env } = makeEnv(() => Promise.resolve(new Response("unused")));
-    const provider = buildOAuthProvider(subtle);
+    const provider = buildOAuthProvider(subtle, "https://groundlane.test/mcp");
     const authorization = await readJson<Record<string, unknown>>(await provider.fetch(
       new Request("https://groundlane.test/.well-known/oauth-authorization-server"),
       env,
@@ -197,7 +197,7 @@ void test("CIMD fetch accepts a matching bounded document and rejects a wrong cl
   });
   try {
     const { env } = makeEnv(() => Promise.resolve(new Response("unused")));
-    const provider = buildOAuthProvider(subtle);
+    const provider = buildOAuthProvider(subtle, "https://groundlane.test/mcp");
     async function authorize(clientId: string) {
       const url = new URL("https://groundlane.test/authorize");
       url.searchParams.set("response_type", "code");
@@ -234,7 +234,7 @@ void test("DCR register -> authorize (passphrase) -> token -> authenticated /mcp
     authorizationSeenByContainer = request.headers.get("authorization");
     return Promise.resolve(Response.json({ ok: true, via: "container" }, { status: 200 }));
   });
-  const provider = buildOAuthProvider(subtle);
+  const provider = buildOAuthProvider(subtle, "https://groundlane.test/mcp");
   const redirectUri = "https://client.example/callback";
 
   const registerResponse = await provider.fetch(
@@ -351,7 +351,7 @@ for (const registrationMode of ["DCR", "CIMD"] as const) {
       })));
     }
     const { env } = makeEnv(() => Promise.resolve(Response.json({ ok: true })));
-    const provider = buildOAuthProvider(subtle);
+    const provider = buildOAuthProvider(subtle, "https://groundlane.test/mcp");
     const redirectUri = "https://client.example/callback";
     let clientId = "https://client.example/oauth/concurrent-client.json";
     if (registrationMode === "DCR") {
@@ -442,7 +442,7 @@ for (const registrationMode of ["DCR", "CIMD"] as const) {
 
 void test("unauthenticated /mcp is rejected by the provider without reaching the container", async () => {
   const { env } = makeEnv(() => Promise.resolve(new Response("should not be called")));
-  const provider = buildOAuthProvider(subtle);
+  const provider = buildOAuthProvider(subtle, "https://groundlane.test/mcp");
 
   const response = await provider.fetch(
     new Request("https://groundlane.test/mcp", { method: "POST" }),
@@ -459,7 +459,7 @@ void test("an access token for another resource cannot call Groundlane MCP", asy
     containerCalls += 1;
     return Promise.resolve(new Response("unexpected"));
   });
-  const provider = buildOAuthProvider(subtle);
+  const provider = buildOAuthProvider(subtle, "https://groundlane.test/mcp");
   const redirectUri = "https://client.example/callback";
   const registered = await readJson<{ client_id: string }>(await provider.fetch(
     new Request("https://groundlane.test/register", {
@@ -515,7 +515,7 @@ void test("an access token for another resource cannot call Groundlane MCP", asy
 
 void test("wrong passphrase does not mint a usable authorization code", async () => {
   const { env } = makeEnv(() => Promise.resolve(new Response("unused")));
-  const provider = buildOAuthProvider(subtle);
+  const provider = buildOAuthProvider(subtle, "https://groundlane.test/mcp");
   const redirectUri = "https://client.example/callback";
 
   const registerResponse = await provider.fetch(
