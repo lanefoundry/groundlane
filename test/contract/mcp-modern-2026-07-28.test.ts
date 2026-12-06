@@ -557,7 +557,10 @@ void test("modern HTTP requests share limiter capacity, cancel queued work, and 
       ...(signal === undefined ? {} : { signal }),
     });
   const waitFor = async (condition: () => boolean): Promise<void> => {
-    for (let attempt = 0; attempt < 100; attempt += 1) {
+    // Bound by wall-clock time, not event-loop turns: a slow runner can need
+    // more than a fixed number of turns for an HTTP request to reach the limiter.
+    const giveUpAt = performance.now() + 5_000;
+    while (performance.now() < giveUpAt) {
       if (condition()) return;
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
