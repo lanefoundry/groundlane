@@ -20,9 +20,10 @@
   // (default 50; each match spends two provider requests), and
   // ARENA_VOTES_PER_CLIENT_PER_HOUR (default 20).
   "vars": {
-    // Providers the production Groundlane deployment has working credentials
-    // for. Others would make every match they are paired into invalid.
-    "ARENA_ELIGIBLE_PROVIDERS": "tavily,exa,brave"
+    // Providers verified to return results through the production Groundlane
+    // deployment (2026-12-06). Others would make every match they are paired
+    // into invalid; exa and parallel were being rejected upstream at the time.
+    "ARENA_ELIGIBLE_PROVIDERS": "tavily,brave,browserbase"
   },
   "services": [
     {
