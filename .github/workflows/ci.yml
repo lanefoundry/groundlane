@@ -102,6 +102,15 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: pnpm exec wrangler d1 migrations apply arena-db --remote
+      - name: Sync Arena fixtures to R2
+        working-directory: arena
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          find fixtures -name '*.json' -type f | sort | while read -r file; do
+            pnpm exec wrangler r2 object put "arena-fixtures/$file" --file "$file" --content-type application/json --remote
+          done
       - name: Deploy Arena
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

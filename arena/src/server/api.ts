@@ -18,7 +18,12 @@ import {
   type ProviderSearch,
   parseEligibleProviders,
 } from './dispatch'
-import { pickSearchFixture, SEARCH_FIXTURE_VERSION } from './fixtures'
+import {
+  type FixtureBucket,
+  loadSearchFixtures,
+  pickSearchFixture,
+  SEARCH_FIXTURE_VERSION,
+} from './fixtures'
 import { selectPair } from './pairing'
 import {
   DAY_MS,
@@ -27,6 +32,7 @@ import {
   parseMatchLimits,
   parseVoteLimit,
 } from './rate-limit'
+import { normalizeClientIp, SUBNET_FLAG_WINDOW_MS, subnetKey } from './subnet'
 
 interface D1Env {
   DB: {
@@ -57,6 +63,10 @@ interface ArenaEnv extends D1Env {
   ARENA_MATCHES_PER_CLIENT_PER_HOUR?: string
   ARENA_MATCHES_PER_DAY?: string
   ARENA_VOTES_PER_CLIENT_PER_HOUR?: string
+  /** R2 bucket holding fixtures/{track}/stable/{version}/fixtures.json. */
+  FIXTURES?: FixtureBucket
+  /** Fixture version to serve; defaults to the bundled version. */
+  ARENA_FIXTURE_VERSION?: string
 }
 
 async function getEnv(): Promise<ArenaEnv> {
@@ -75,8 +85,17 @@ async function getDb(): Promise<D1Env['DB']> {
  * Identifies the caller by the address Cloudflare observed, never by anything
  * the browser sends in the request body, as a daily-salted hash.
  */
+function clientIp(): string {
+  return normalizeClientIp(getRequestHeader('cf-connecting-ip') ?? 'unknown')
+}
+
 async function clientHash(): Promise<string> {
-  return voterHash(getRequestHeader('cf-connecting-ip') ?? 'unknown')
+  return voterHash(clientIp())
+}
+
+/** Daily-salted hash of the caller's /24 (IPv4) or /48 (IPv6) network. */
+async function clientSubnetHash(): Promise<string> {
+  return voterHash(subnetKey(clientIp()))
 }
 
 // The hostname is only a placeholder when calling through a Service Binding.
@@ -156,7 +175,11 @@ export const createMatch = createServerFn()
     const sideA = pair.positionSwap ? pair.providerB : pair.providerA
     const sideB = pair.positionSwap ? pair.providerA : pair.providerB
 
-    const fixture = pickSearchFixture()
+    const fixtureSet = await loadSearchFixtures(
+      env.FIXTURES,
+      env.ARENA_FIXTURE_VERSION?.trim() || SEARCH_FIXTURE_VERSION,
+    )
+    const fixture = pickSearchFixture(fixtureSet.fixtures)
     const [outcomeA, outcomeB] = await Promise.all([
       search(sideA.id, fixture.query),
       search(sideB.id, fixture.query),
@@ -181,7 +204,7 @@ export const createMatch = createServerFn()
           matchId,
           track,
           fixture.id,
-          SEARCH_FIXTURE_VERSION,
+          fixtureSet.version,
           sideA.id,
           sideB.id,
           pair.positionSwap ? 1 : 0,
@@ -284,21 +307,52 @@ export const submitVote = createServerFn()
     const votesA = votesForTrack(providerA, track)
     const votesB = votesForTrack(providerB, track)
 
-    const eloChange = calculateEloChange(eloA, eloB, winner, votesA, votesB)
-
     const voteId = generateId()
     const now = Date.now()
+
+    // Votes from the same network within a few seconds of each other look
+    // like coordinated voting: record them, but hold back the rating change
+    // until someone reviews them.
+    const subnetHash = await clientSubnetHash()
+    const { results: neighbours } = await db
+      .prepare(
+        'SELECT id FROM votes WHERE subnet_hash = ? AND voted_at > ? AND voted_at <= ?',
+      )
+      .bind(subnetHash, now - SUBNET_FLAG_WINDOW_MS, now)
+      .all<{ id: string }>()
+    const flagged = neighbours.length > 0
+
+    const eloChange = flagged
+      ? null
+      : calculateEloChange(eloA, eloB, winner, votesA, votesB)
 
     const stmts = [
       db
         .prepare(
-          'INSERT INTO votes (id, match_id, winner, voter_hash, voted_at) VALUES (?, ?, ?, ?, ?)',
+          'INSERT INTO votes (id, match_id, winner, voter_hash, voted_at, subnet_hash, flagged, elo_applied) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         )
-        .bind(voteId, matchId, winner, hash, now),
+        .bind(
+          voteId,
+          matchId,
+          winner,
+          hash,
+          now,
+          subnetHash,
+          flagged ? 1 : 0,
+          eloChange ? 1 : 0,
+        ),
       db
         .prepare("UPDATE matches SET status = 'voted' WHERE id = ?")
         .bind(matchId),
     ]
+
+    for (const neighbour of neighbours) {
+      stmts.push(
+        db
+          .prepare('UPDATE votes SET flagged = 1 WHERE id = ?')
+          .bind(neighbour.id),
+      )
+    }
 
     if (eloChange) {
       stmts.push(
@@ -329,6 +383,7 @@ export const submitVote = createServerFn()
       eloChange: eloChange
         ? { a: eloChange.deltaA, b: eloChange.deltaB }
         : null,
+      underReview: flagged,
     }
   })
 
@@ -355,7 +410,7 @@ export const getLeaderboard = createServerFn()
 
     return {
       track,
-      fixtureVersion: 'v2026Q3',
+      fixtureVersion: SEARCH_FIXTURE_VERSION,
       providers: sorted.map((p) => ({
         id: p.id,
         displayName: p.display_name,

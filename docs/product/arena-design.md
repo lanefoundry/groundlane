@@ -338,7 +338,7 @@ Each provider starts at 1500 Elo. K-factor 32 for the first 300 matches per prov
 
 **Provisional badge:** Providers with fewer than **300 votes** in a track show a "provisional" badge. Rankings among provisional providers are not displayed as ordered — they appear in a separate "evaluating" section.
 
-**Anti-gaming:** One vote per match per IP. Rate limit: 20 votes per IP per hour. Votes from the same /24 subnet within 5 seconds of each other are flagged for review. No anonymous bulk voting API.
+**Anti-gaming:** One vote per match per IP. Rate limit: 20 votes per IP per hour. Votes from the same /24 subnet within 5 seconds of each other are flagged for review. (Implemented: IPv6 uses the /48. A flagged vote is stored with `flagged = 1, elo_applied = 0` and does not move ratings; the earlier vote it collides with is flagged too but keeps its already-applied rating. Review queue: `SELECT * FROM votes WHERE flagged = 1`.) No anonymous bulk voting API.
 
 ### Phase 2 — Bradley-Terry with bootstrap CI
 
