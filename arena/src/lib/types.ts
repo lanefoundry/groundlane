@@ -31,6 +31,7 @@ export interface MatchRow {
   latency_a_ms: number | null
   latency_b_ms: number | null
   created_at: number
+  creator_hash: string | null
 }
 
 export interface VoteRow {
@@ -86,12 +87,23 @@ export interface NewMatchRequest {
 export interface NewMatchResponse {
   matchId: string
   track: Track
+  /** 'invalid' when a provider failed; the match is not votable. */
+  status: 'pending' | 'invalid'
   queryId: string
   queryText: string
   resultA: NormalizedSearchResult[]
   resultB: NormalizedSearchResult[]
   createdAt: number
 }
+
+/** Returned instead of a match when a creation limit is reached. */
+export interface MatchRateLimitedResponse {
+  status: 'rate_limited'
+  /** 'client': this visitor's hourly limit. 'global': the site's daily cap. */
+  scope: 'client' | 'global'
+}
+
+export type CreateMatchResponse = NewMatchResponse | MatchRateLimitedResponse
 
 export interface VoteRequest {
   winner: VoteChoice
@@ -108,6 +120,13 @@ export interface VoteResponse {
   estimatedCostB_usd: number | null
   eloChange: { a: number; b: number } | null
 }
+
+/** Returned instead of a vote result when the hourly vote limit is reached. */
+export interface VoteRateLimitedResponse {
+  status: 'rate_limited'
+}
+
+export type SubmitVoteResponse = VoteResponse | VoteRateLimitedResponse
 
 export interface LeaderboardProvider {
   id: string
@@ -145,7 +164,12 @@ export interface ProviderInfo {
 export interface SearchFixture {
   id: string
   query: string
-  stratum: 'factual' | 'current_events' | 'technical_docs' | 'multi_hop' | 'ambiguous'
+  stratum:
+    | 'factual'
+    | 'current_events'
+    | 'technical_docs'
+    | 'multi_hop'
+    | 'ambiguous'
   groundTruth: {
     answer: string
     sourceUrls: string[]

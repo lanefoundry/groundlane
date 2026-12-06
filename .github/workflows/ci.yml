@@ -29,6 +29,12 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - name: Arena typecheck
+        run: pnpm --filter groundlane-arena typecheck
+      - name: Arena lint
+        run: pnpm --filter groundlane-arena lint
+      - name: Arena test
+        run: pnpm --filter groundlane-arena test
 
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

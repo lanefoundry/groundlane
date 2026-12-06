@@ -1,18 +1,32 @@
 import { createServerFn } from '@tanstack/react-start'
+import { getRequestHeader } from '@tanstack/react-start/server'
 import { calculateEloChange } from '#/lib/elo'
 import type {
+  CreateMatchResponse,
   LeaderboardResponse,
   MatchRow,
-  NewMatchResponse,
   ProviderInfo,
   ProviderRow,
+  SubmitVoteResponse,
   Track,
   VoteChoice,
-  VoteResponse,
 } from '#/lib/types'
 import { generateId, voterHash } from './crypto'
-import { normalizeSearchResults } from './normalize'
+import {
+  createGroundlaneSearch,
+  evaluateMatch,
+  type ProviderSearch,
+  parseEligibleProviders,
+} from './dispatch'
+import { pickSearchFixture, SEARCH_FIXTURE_VERSION } from './fixtures'
 import { selectPair } from './pairing'
+import {
+  DAY_MS,
+  exceededMatchLimit,
+  HOUR_MS,
+  parseMatchLimits,
+  parseVoteLimit,
+} from './rate-limit'
 
 interface D1Env {
   DB: {
@@ -30,99 +44,223 @@ interface D1Env {
   }
 }
 
-async function getDb(): Promise<D1Env['DB']> {
+interface ArenaEnv extends D1Env {
+  /** Service Binding to the Groundlane Worker (production). */
+  GROUNDLANE?: {
+    fetch: (input: string, init: RequestInit) => Promise<Response>
+  }
+  /** Groundlane MCP endpoint over HTTP; takes precedence over the binding. */
+  GROUNDLANE_MCP_URL?: string
+  GROUNDLANE_AUTH_TOKEN?: string
+  /** Optional comma-separated allowlist of provider ids to pair. */
+  ARENA_ELIGIBLE_PROVIDERS?: string
+  ARENA_MATCHES_PER_CLIENT_PER_HOUR?: string
+  ARENA_MATCHES_PER_DAY?: string
+  ARENA_VOTES_PER_CLIENT_PER_HOUR?: string
+}
+
+async function getEnv(): Promise<ArenaEnv> {
   // @ts-expect-error cloudflare:workers module available at runtime
   const mod: Record<string, unknown> = await import('cloudflare:workers')
-  const env = mod.env as D1Env | undefined
+  const env = mod.env as ArenaEnv | undefined
   if (!env?.DB) throw new Error('D1 database not configured')
-  return env.DB
+  return env
+}
+
+async function getDb(): Promise<D1Env['DB']> {
+  return (await getEnv()).DB
+}
+
+/**
+ * Identifies the caller by the address Cloudflare observed, never by anything
+ * the browser sends in the request body, as a daily-salted hash.
+ */
+async function clientHash(): Promise<string> {
+  return voterHash(getRequestHeader('cf-connecting-ip') ?? 'unknown')
+}
+
+// The hostname is only a placeholder when calling through a Service Binding.
+const SERVICE_BINDING_MCP_URL = 'https://groundlane.internal/mcp'
+
+function groundlaneSearchFromEnv(env: ArenaEnv): ProviderSearch {
+  const authToken = env.GROUNDLANE_AUTH_TOKEN?.trim()
+  if (!authToken) throw new Error('GROUNDLANE_AUTH_TOKEN is not configured')
+  // An explicit URL wins so local dev can target any deployment over HTTP.
+  const url = env.GROUNDLANE_MCP_URL?.trim()
+  if (url) {
+    return createGroundlaneSearch({
+      endpoint: url,
+      authToken,
+      fetch: (input, init) => fetch(input, init),
+    })
+  }
+  const binding = env.GROUNDLANE
+  if (!binding) throw new Error('GROUNDLANE_MCP_URL is not configured')
+  return createGroundlaneSearch({
+    endpoint: SERVICE_BINDING_MCP_URL,
+    authToken,
+    fetch: (input, init) => binding.fetch(input, init),
+  })
 }
 
 // --- POST /api/match/new ---
 
 export const createMatch = createServerFn()
   .validator((data: { track: string }) => {
-    if (!['search', 'extraction', 'document'].includes(data.track)) throw new Error('Invalid track')
+    if (!['search', 'extraction', 'document'].includes(data.track))
+      throw new Error('Invalid track')
     return { track: data.track as Track }
   })
-  .handler(async ({ data }): Promise<NewMatchResponse> => {
-    const db = await getDb()
+  .handler(async ({ data }): Promise<CreateMatchResponse> => {
+    const env = await getEnv()
+    const db = env.DB
     const { track } = data
+    if (track !== 'search')
+      throw new Error('Only the search track is available')
+    const search = groundlaneSearchFromEnv(env)
+
+    // Checked before dispatch: every match spends two provider requests.
+    // Count-then-insert is not atomic, so concurrent requests can overshoot
+    // slightly; this is a spend guardrail, not an exact quota.
+    const startedAt = Date.now()
+    const creatorHash = await clientHash()
+    const usage = await db
+      .prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM matches WHERE creator_hash = ? AND created_at > ?) AS by_client,
+           (SELECT COUNT(*) FROM matches WHERE created_at > ?) AS total`,
+      )
+      .bind(creatorHash, startedAt - HOUR_MS, startedAt - DAY_MS)
+      .first<{ by_client: number; total: number }>()
+    const limitScope = exceededMatchLimit(
+      {
+        byClientLastHour: usage?.by_client ?? 0,
+        totalLastDay: usage?.total ?? 0,
+      },
+      parseMatchLimits(env),
+    )
+    if (limitScope) return { status: 'rate_limited', scope: limitScope }
 
     const { results: providers } = await db
       .prepare('SELECT * FROM providers WHERE opted_out = 0')
       .all<ProviderRow>()
+    const allowed = parseEligibleProviders(env.ARENA_ELIGIBLE_PROVIDERS)
+    const candidates = allowed
+      ? providers.filter((p) => allowed.has(p.id))
+      : providers
 
-    const pair = selectPair(providers, track)
+    const pair = selectPair(candidates, track)
     if (!pair) throw new Error('Not enough eligible providers')
 
+    // "A" and "B" below are the sides as displayed to the voter.
+    const sideA = pair.positionSwap ? pair.providerB : pair.providerA
+    const sideB = pair.positionSwap ? pair.providerA : pair.providerB
+
+    const fixture = pickSearchFixture()
+    const [outcomeA, outcomeB] = await Promise.all([
+      search(sideA.id, fixture.query),
+      search(sideB.id, fixture.query),
+    ])
+    const evaluation = evaluateMatch(
+      { providerId: sideA.id, outcome: outcomeA },
+      { providerId: sideB.id, outcome: outcomeB },
+    )
+
     const matchId = generateId()
-    const queryId = 'fixture-placeholder'
-    const queryText = 'What is the Cloudflare Workers size limit?'
-    const fixtureVersion = 'v2026Q3'
+    const createdAt = Date.now()
+    const resultA = evaluation.status === 'pending' ? evaluation.resultA : []
+    const resultB = evaluation.status === 'pending' ? evaluation.resultB : []
 
-    const mockResultsA = [
-      { title: 'Workers Limits', snippet: 'Worker size limit is 10 MB for bundled scripts.', url: 'https://developers.cloudflare.com/workers/platform/limits/' },
+    const statements: unknown[] = [
+      db
+        .prepare(
+          `INSERT INTO matches (id, track, query_id, fixture_version, provider_a, provider_b, position_swap, result_a, result_b, status, latency_a_ms, latency_b_ms, created_at, creator_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          matchId,
+          track,
+          fixture.id,
+          SEARCH_FIXTURE_VERSION,
+          sideA.id,
+          sideB.id,
+          pair.positionSwap ? 1 : 0,
+          JSON.stringify(resultA),
+          JSON.stringify(resultB),
+          evaluation.status,
+          outcomeA.latencyMs,
+          outcomeB.latencyMs,
+          createdAt,
+          creatorHash,
+        ),
     ]
-    const mockResultsB = [
-      { title: 'Cloudflare Workers', snippet: 'Maximum worker size: 10MB compressed.', url: 'https://docs.cloudflare.com/workers/limits' },
-    ]
-
-    const resultA = normalizeSearchResults(mockResultsA)
-    const resultB = normalizeSearchResults(mockResultsB)
-
-    const displayA = pair.positionSwap ? resultB : resultA
-    const displayB = pair.positionSwap ? resultA : resultB
-    const dbProviderA = pair.positionSwap ? pair.providerB.id : pair.providerA.id
-    const dbProviderB = pair.positionSwap ? pair.providerA.id : pair.providerB.id
-
-    await db
-      .prepare(
-        `INSERT INTO matches (id, track, query_id, fixture_version, provider_a, provider_b, position_swap, result_a, result_b, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
-      )
-      .bind(
-        matchId,
-        track,
-        queryId,
-        fixtureVersion,
-        dbProviderA,
-        dbProviderB,
-        pair.positionSwap ? 1 : 0,
-        JSON.stringify(displayA),
-        JSON.stringify(displayB),
-        Date.now(),
-      )
-      .run()
+    if (evaluation.status === 'invalid') {
+      for (const failure of evaluation.failures) {
+        statements.push(
+          db
+            .prepare(
+              `INSERT INTO match_failures (id, match_id, provider_id, error_code, error_message, failed_at)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(
+              generateId(),
+              matchId,
+              failure.providerId,
+              failure.errorCode,
+              failure.errorMessage,
+              createdAt,
+            ),
+        )
+      }
+    }
+    await db.batch(statements)
 
     return {
       matchId,
       track,
-      queryId,
-      queryText,
-      resultA: displayA,
-      resultB: displayB,
-      createdAt: Date.now(),
+      status: evaluation.status,
+      queryId: fixture.id,
+      queryText: fixture.query,
+      resultA,
+      resultB,
+      createdAt,
     }
   })
 
 // --- POST /api/match/:id/vote ---
 
 export const submitVote = createServerFn()
-  .validator((data: { matchId: string; winner: string; ip: string }) => {
-    if (!data.matchId || !['a', 'b', 'tie', 'both_bad'].includes(data.winner)) throw new Error('Invalid vote')
-    return { matchId: data.matchId, winner: data.winner as VoteChoice, ip: data.ip ?? '0.0.0.0' }
+  .validator((data: { matchId: string; winner: string }) => {
+    if (!data.matchId || !['a', 'b', 'tie', 'both_bad'].includes(data.winner))
+      throw new Error('Invalid vote')
+    return {
+      matchId: data.matchId,
+      winner: data.winner as VoteChoice,
+    }
   })
-  .handler(async ({ data }): Promise<VoteResponse> => {
-    const db = await getDb()
-    const { matchId, winner, ip } = data
+  .handler(async ({ data }): Promise<SubmitVoteResponse> => {
+    const env = await getEnv()
+    const db = env.DB
+    const { matchId, winner } = data
 
-    const match = await db.prepare('SELECT * FROM matches WHERE id = ?').bind(matchId).first<MatchRow>()
+    const match = await db
+      .prepare('SELECT * FROM matches WHERE id = ?')
+      .bind(matchId)
+      .first<MatchRow>()
     if (!match) throw new Error('Match not found')
     if (match.status === 'voted') throw new Error('Already voted')
     if (match.status === 'invalid') throw new Error('Invalid match')
 
-    const hash = await voterHash(ip)
+    const hash = await clientHash()
+
+    const recent = await db
+      .prepare(
+        'SELECT COUNT(*) AS count FROM votes WHERE voter_hash = ? AND voted_at > ?',
+      )
+      .bind(hash, Date.now() - HOUR_MS)
+      .first<{ count: number }>()
+    if ((recent?.count ?? 0) >= parseVoteLimit(env))
+      return { status: 'rate_limited' }
 
     const existing = await db
       .prepare('SELECT id FROM votes WHERE match_id = ? AND voter_hash = ?')
@@ -130,8 +268,14 @@ export const submitVote = createServerFn()
       .first<{ id: string }>()
     if (existing) throw new Error('Already voted on this match')
 
-    const providerA = await db.prepare('SELECT * FROM providers WHERE id = ?').bind(match.provider_a).first<ProviderRow>()
-    const providerB = await db.prepare('SELECT * FROM providers WHERE id = ?').bind(match.provider_b).first<ProviderRow>()
+    const providerA = await db
+      .prepare('SELECT * FROM providers WHERE id = ?')
+      .bind(match.provider_a)
+      .first<ProviderRow>()
+    const providerB = await db
+      .prepare('SELECT * FROM providers WHERE id = ?')
+      .bind(match.provider_b)
+      .first<ProviderRow>()
     if (!providerA || !providerB) throw new Error('Provider not found')
 
     const track = match.track
@@ -146,14 +290,28 @@ export const submitVote = createServerFn()
     const now = Date.now()
 
     const stmts = [
-      db.prepare('INSERT INTO votes (id, match_id, winner, voter_hash, voted_at) VALUES (?, ?, ?, ?, ?)').bind(voteId, matchId, winner, hash, now),
-      db.prepare("UPDATE matches SET status = 'voted' WHERE id = ?").bind(matchId),
+      db
+        .prepare(
+          'INSERT INTO votes (id, match_id, winner, voter_hash, voted_at) VALUES (?, ?, ?, ?, ?)',
+        )
+        .bind(voteId, matchId, winner, hash, now),
+      db
+        .prepare("UPDATE matches SET status = 'voted' WHERE id = ?")
+        .bind(matchId),
     ]
 
     if (eloChange) {
       stmts.push(
-        db.prepare(`UPDATE providers SET elo_${track} = elo_${track} + ?, votes_${track} = votes_${track} + 1 WHERE id = ?`).bind(eloChange.deltaA, match.provider_a),
-        db.prepare(`UPDATE providers SET elo_${track} = elo_${track} + ?, votes_${track} = votes_${track} + 1 WHERE id = ?`).bind(eloChange.deltaB, match.provider_b),
+        db
+          .prepare(
+            `UPDATE providers SET elo_${track} = elo_${track} + ?, votes_${track} = votes_${track} + 1 WHERE id = ?`,
+          )
+          .bind(eloChange.deltaA, match.provider_a),
+        db
+          .prepare(
+            `UPDATE providers SET elo_${track} = elo_${track} + ?, votes_${track} = votes_${track} + 1 WHERE id = ?`,
+          )
+          .bind(eloChange.deltaB, match.provider_b),
       )
     }
 
@@ -168,7 +326,9 @@ export const submitVote = createServerFn()
       latencyB_ms: match.latency_b_ms,
       estimatedCostA_usd: providerA.estimated_cost_per_call_usd,
       estimatedCostB_usd: providerB.estimated_cost_per_call_usd,
-      eloChange: eloChange ? { a: eloChange.deltaA, b: eloChange.deltaB } : null,
+      eloChange: eloChange
+        ? { a: eloChange.deltaA, b: eloChange.deltaB }
+        : null,
     }
   })
 
@@ -177,7 +337,8 @@ export const submitVote = createServerFn()
 export const getLeaderboard = createServerFn()
   .validator((data: { track?: string }) => {
     const track = data.track ?? 'search'
-    if (!['search', 'extraction', 'document'].includes(track)) throw new Error('Invalid track')
+    if (!['search', 'extraction', 'document'].includes(track))
+      throw new Error('Invalid track')
     return { track: track as Track }
   })
   .handler(async ({ data }): Promise<LeaderboardResponse> => {
@@ -188,7 +349,9 @@ export const getLeaderboard = createServerFn()
       .prepare('SELECT * FROM providers WHERE opted_out = 0')
       .all<ProviderRow>()
 
-    const sorted = [...providers].sort((a, b) => eloForTrack(b, track) - eloForTrack(a, track))
+    const sorted = [...providers].sort(
+      (a, b) => eloForTrack(b, track) - eloForTrack(a, track),
+    )
 
     return {
       track,
@@ -212,22 +375,28 @@ export const getLeaderboard = createServerFn()
 
 // --- GET /api/providers ---
 
-export const getProviders = createServerFn().handler(async (): Promise<{ providers: ProviderInfo[] }> => {
-  const db = await getDb()
-  const { results: providers } = await db.prepare('SELECT * FROM providers').all<ProviderRow>()
+export const getProviders = createServerFn().handler(
+  async (): Promise<{ providers: ProviderInfo[] }> => {
+    const db = await getDb()
+    const { results: providers } = await db
+      .prepare('SELECT * FROM providers')
+      .all<ProviderRow>()
 
-  return {
-    providers: providers.map((p): ProviderInfo => ({
-      id: p.id,
-      displayName: p.display_name,
-      tracks: ['search'] as Track[],
-      eligible: !p.opted_out,
-      optedOut: p.opted_out === 1,
-      pricingModel: p.pricing_model,
-      estimatedCostPerCall_usd: p.estimated_cost_per_call_usd,
-    })),
-  }
-})
+    return {
+      providers: providers.map(
+        (p): ProviderInfo => ({
+          id: p.id,
+          displayName: p.display_name,
+          tracks: ['search'] as Track[],
+          eligible: !p.opted_out,
+          optedOut: p.opted_out === 1,
+          pricingModel: p.pricing_model,
+          estimatedCostPerCall_usd: p.estimated_cost_per_call_usd,
+        }),
+      ),
+    }
+  },
+)
 
 // --- Helpers ---
 

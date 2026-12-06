@@ -49,17 +49,26 @@ function Header() {
   return (
     <header className="border-b border-[var(--border)] bg-[var(--bg-surface)]">
       <nav className="mx-auto flex max-w-6xl items-center justify-between px-4 py-3 sm:px-6">
-        <a href="/" className="flex items-center gap-2 font-[var(--font-display)] text-lg font-bold text-[var(--text-heading)]">
+        <a
+          href="/"
+          className="flex items-center gap-2 font-[var(--font-display)] text-lg font-bold text-[var(--text-heading)]"
+        >
           <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent)] text-sm font-bold text-white">
             A
           </span>
           Groundlane Arena
         </a>
         <div className="flex items-center gap-6 text-sm font-medium">
-          <a href="/leaderboard" className="text-[var(--text-muted)] transition-colors hover:text-[var(--text-heading)]">
+          <a
+            href="/leaderboard"
+            className="text-[var(--text-muted)] transition-colors hover:text-[var(--text-heading)]"
+          >
             Leaderboard
           </a>
-          <a href="/about" className="text-[var(--text-muted)] transition-colors hover:text-[var(--text-heading)]">
+          <a
+            href="/about"
+            className="text-[var(--text-muted)] transition-colors hover:text-[var(--text-heading)]"
+          >
             About
           </a>
           <a
@@ -79,7 +88,10 @@ function Footer() {
     <footer className="border-t border-[var(--border)] bg-[var(--bg-surface)] py-6 text-center text-sm text-[var(--text-muted)]">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         Groundlane Arena — neutral, open-source provider evaluation.{' '}
-        <a href="https://github.com/lanefoundry/groundlane" className="underline hover:text-[var(--text-heading)]">
+        <a
+          href="https://github.com/lanefoundry/groundlane"
+          className="underline hover:text-[var(--text-heading)]"
+        >
           GitHub
         </a>
       </div>

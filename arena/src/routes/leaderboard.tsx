@@ -1,9 +1,9 @@
-import { createFileRoute } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { cn } from '#/lib/utils'
-import type { LeaderboardProvider, Track } from '#/lib/types'
-import { getLeaderboard } from '#/server/api'
+import { createFileRoute } from '@tanstack/react-router'
 import { useState } from 'react'
+import type { LeaderboardProvider, Track } from '#/lib/types'
+import { cn } from '#/lib/utils'
+import { getLeaderboard } from '#/server/api'
 
 export const Route = createFileRoute('/leaderboard')({
   component: LeaderboardPage,
@@ -28,12 +28,16 @@ function LeaderboardPage() {
       </div>
 
       {isLoading ? (
-        <div className="py-16 text-center text-[var(--text-muted)]">Loading…</div>
+        <div className="py-16 text-center text-[var(--text-muted)]">
+          Loading…
+        </div>
       ) : (
         <>
           {established.length > 0 && (
             <section>
-              <h2 className="mb-3 text-lg font-semibold text-[var(--text-heading)]">Ranked</h2>
+              <h2 className="mb-3 text-lg font-semibold text-[var(--text-heading)]">
+                Ranked
+              </h2>
               <LeaderboardTable providers={established} />
             </section>
           )}
@@ -60,14 +64,21 @@ function LeaderboardPage() {
 
       {data && (
         <div className="text-right text-xs text-[var(--text-muted)]">
-          Fixture version: {data.fixtureVersion} · Updated: {new Date(data.updatedAt).toLocaleString()}
+          Fixture version: {data.fixtureVersion} · Updated:{' '}
+          {new Date(data.updatedAt).toLocaleString()}
         </div>
       )}
     </div>
   )
 }
 
-function TrackSelector({ value, onChange }: { value: Track; onChange: (t: Track) => void }) {
+function TrackSelector({
+  value,
+  onChange,
+}: {
+  value: Track
+  onChange: (t: Track) => void
+}) {
   const tracks: { id: Track; label: string }[] = [
     { id: 'search', label: 'Search' },
     { id: 'extraction', label: 'Extraction' },
@@ -111,20 +122,31 @@ function LeaderboardTable({
           <tr className="border-b border-[var(--border)] text-left text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
             <th className="px-4 py-3">{provisional ? '' : '#'}</th>
             <th className="px-4 py-3">Provider</th>
-            <th className="px-4 py-3 text-right font-[var(--font-mono)]">Elo</th>
-            <th className="px-4 py-3 text-right font-[var(--font-mono)]">Votes</th>
+            <th className="px-4 py-3 text-right font-[var(--font-mono)]">
+              Elo
+            </th>
+            <th className="px-4 py-3 text-right font-[var(--font-mono)]">
+              Votes
+            </th>
             <th className="px-4 py-3 text-right font-[var(--font-mono)]">F1</th>
-            <th className="px-4 py-3 text-right font-[var(--font-mono)]">p50</th>
+            <th className="px-4 py-3 text-right font-[var(--font-mono)]">
+              p50
+            </th>
             <th className="px-4 py-3 text-right">Cost</th>
           </tr>
         </thead>
         <tbody>
           {providers.map((p, i) => (
-            <tr key={p.id} className="border-b border-[var(--border)] last:border-0">
+            <tr
+              key={p.id}
+              className="border-b border-[var(--border)] last:border-0"
+            >
               <td className="px-4 py-3 font-[var(--font-mono)] text-[var(--text-muted)]">
                 {provisional ? '–' : i + 1}
               </td>
-              <td className="px-4 py-3 font-medium text-[var(--text-heading)]">{p.displayName}</td>
+              <td className="px-4 py-3 font-medium text-[var(--text-heading)]">
+                {p.displayName}
+              </td>
               <td className="px-4 py-3 text-right font-[var(--font-mono)] font-semibold tabular-nums text-[var(--text-heading)]">
                 {p.elo}
               </td>
