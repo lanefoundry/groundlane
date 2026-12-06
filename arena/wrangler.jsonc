@@ -19,6 +19,11 @@
   // ARENA_MATCHES_PER_CLIENT_PER_HOUR (default 20) and ARENA_MATCHES_PER_DAY
   // (default 50; each match spends two provider requests), and
   // ARENA_VOTES_PER_CLIENT_PER_HOUR (default 20).
+  "vars": {
+    // Providers the production Groundlane deployment has working credentials
+    // for. Others would make every match they are paired into invalid.
+    "ARENA_ELIGIBLE_PROVIDERS": "tavily,exa,brave"
+  },
   "services": [
     {
       "binding": "GROUNDLANE",
