@@ -55,6 +55,13 @@ function fakeHelpers(overrides: Partial<OAuthHelpers> = {}): OAuthHelpers {
     lookupClient: () => Promise.resolve(baseClient),
     completeAuthorization: () =>
       Promise.resolve({ redirectTo: "https://client.example/callback?code=abc&state=xyz" }),
+    describeConsent: () => Promise.reject(new Error("not implemented")),
+    isConsentRemembered: () => Promise.resolve(false),
+    beginConsent: () => Promise.reject(new Error("not implemented")),
+    approveConsent: () => Promise.reject(new Error("not implemented")),
+    denyConsent: () => Promise.reject(new Error("not implemented")),
+    beginUpstream: () => Promise.reject(new Error("not implemented")),
+    finishUpstream: () => Promise.reject(new Error("not implemented")),
     createClient: () => Promise.reject(new Error("not implemented")),
     listClients: () => Promise.resolve({ items: [] }),
     updateClient: () => Promise.resolve(null),

@@ -45,7 +45,7 @@ import {
   mintInternalContext,
   stripCallerInternalHeaders,
 } from "./internal-context.js";
-import { buildOAuthProvider } from "./oauth.js";
+import { buildOAuthProvider, mcpResourceFor } from "./oauth.js";
 import {
   CONTAINER_INSTANCE_NAME,
   ensureContainerStarted,
@@ -548,6 +548,7 @@ export async function handleWorkerRequest(
     const sanitized = stripCallerInternalHeaders(request);
     return buildOAuthProvider(
       subtle,
+      mcpResourceFor(request.url),
       (oauthRequest, oauthEnv, principal, credentialBinding) =>
         proxyDataPlane(
           oauthRequest,

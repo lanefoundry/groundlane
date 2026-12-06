@@ -59,12 +59,22 @@ export function validateDcrClientMetadata(
 }
 
 /**
+ * The OAuth protected resource (RFC 8707 audience) for a request: the `/mcp`
+ * URL on the request's own origin. 0.x derived exactly this per request, and
+ * existing grants and tokens are bound to it, so it must not change.
+ */
+export function mcpResourceFor(requestUrl: string): string {
+  return `${new URL(requestUrl).origin}/mcp`;
+}
+
+/**
  * Interactive cloud connectors (claude.ai, ChatGPT) expect OAuth 2.1, not the
  * static bearer token used by headless/CLI clients. This provider is only
  * consulted when that legacy token check fails — see handler.ts.
  */
 export function buildOAuthProvider(
   subtle: TimingSafeSubtleCrypto,
+  resource: string,
   authenticatedProxy?: (
     request: Request,
     env: WorkerEnv,
@@ -74,6 +84,7 @@ export function buildOAuthProvider(
 ): OAuthProvider<WorkerEnv> {
   return new OAuthProvider<WorkerEnv>({
     apiRoute: "/mcp",
+    resourceMetadata: { resource },
     apiHandler: {
       async fetch(request, env, ctx) {
         if (authenticatedProxy !== undefined) {

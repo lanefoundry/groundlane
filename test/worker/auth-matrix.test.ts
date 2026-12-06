@@ -99,7 +99,7 @@ async function setupManaged(): Promise<{ store: FakeManagedTokenStore; clock: Fa
 
 async function fetchOAuthAccessToken(env: TestEnv): Promise<string> {
   const { buildOAuthProvider } = await import("../../src/worker/oauth.js");
-  const provider = buildOAuthProvider(subtle);
+  const provider = buildOAuthProvider(subtle, "https://groundlane.test/mcp");
   const redirectUri = "https://client.example/callback";
   const register = await provider.fetch(
     new Request("https://groundlane.test/register", {
