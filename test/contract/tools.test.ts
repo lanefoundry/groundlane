@@ -610,6 +610,9 @@ void test("remote MCP lists and executes all Groundlane MVP tools", async () => 
     };
     assert.equal(fetchEnvelope.ok, true);
     assert.strictEqual(fetchEnvelope.data?.cached, false);
+    // A page that fits in one result carries no continuation instruction.
+    assert.equal((fetchEnvelope.data as { continuation?: string } | undefined)?.continuation, undefined);
+    assert.equal((fetchEnvelope.data as { nextContentOffset?: number | null } | undefined)?.nextContentOffset, null);
     assert.equal(fetchEnvelope.data?.title, "Groundlane");
     assert.equal(fetchEnvelope.data?.description, "Trusted web access");
     assert.equal(fetchEnvelope.data?.author, "Groundlane Team");

@@ -50,10 +50,11 @@ export class WorkersFetcher implements HttpFetcher {
       }
 
       const declared = Number(response.headers.get("content-length"));
-      if (Number.isFinite(declared) && declared > request.maxBytes) {
+      if (Number.isFinite(declared) && declared > request.maxBytes && request.truncateAtMaxBytes !== true) {
         throw new GroundlaneError("OUTPUT_LIMIT", "response", "Upstream response exceeds the byte limit");
       }
 
+      let bodyTruncated = false;
       const buf = await withinDeadline(
         async (signal) => {
           const reader = response.body?.getReader();
@@ -65,11 +66,18 @@ export class WorkersFetcher implements HttpFetcher {
               if (signal.aborted) throw signal.reason;
               const { done, value } = await reader.read();
               if (done) break;
-              size += value.byteLength;
-              if (size > request.maxBytes) {
+              if (size + value.byteLength > request.maxBytes) {
                 await reader.cancel();
-                throw new GroundlaneError("OUTPUT_LIMIT", "response", "Upstream response exceeds the byte limit");
+                if (request.truncateAtMaxBytes !== true) {
+                  throw new GroundlaneError("OUTPUT_LIMIT", "response", "Upstream response exceeds the byte limit");
+                }
+                const keep = request.maxBytes - size;
+                if (keep > 0) chunks.push(value.subarray(0, keep));
+                size += Math.max(0, keep);
+                bodyTruncated = true;
+                break;
               }
+              size += value.byteLength;
               chunks.push(value);
             }
           } finally {
@@ -102,6 +110,7 @@ export class WorkersFetcher implements HttpFetcher {
         body: buf,
         engine: "http",
         backend: "workers-fetch",
+        ...(bodyTruncated ? { bodyTruncated } : {}),
       };
     }
   }

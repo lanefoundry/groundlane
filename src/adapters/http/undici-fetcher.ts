@@ -17,25 +17,36 @@ function headersToRecord(headers: IncomingHttpHeaders): Record<string, string> {
   return Object.fromEntries(Object.entries(headers).flatMap(([key, value]) => value === undefined ? [] : [[key, Array.isArray(value) ? value.join(", ") : value]]));
 }
 
-async function readBounded(response: IncomingMessage, maxBytes: number, signal: AbortSignal): Promise<Uint8Array> {
+export async function readBounded(
+  response: IncomingMessage,
+  maxBytes: number,
+  signal: AbortSignal,
+  truncate: boolean,
+): Promise<{ body: Uint8Array; truncated: boolean }> {
   const declared = Number(response.headers["content-length"]);
-  if (Number.isFinite(declared) && declared > maxBytes) throw new GroundlaneError("OUTPUT_LIMIT", "response", "Upstream response exceeds the byte limit");
+  if (Number.isFinite(declared) && declared > maxBytes && !truncate) throw new GroundlaneError("OUTPUT_LIMIT", "response", "Upstream response exceeds the byte limit");
   const chunks: Uint8Array[] = [];
   let size = 0;
+  let truncated = false;
   for await (const rawChunk of response as AsyncIterable<Uint8Array>) {
     if (signal.aborted) throw signal.reason;
     const chunk = rawChunk;
-    size += chunk.byteLength;
-    if (size > maxBytes) {
+    if (size + chunk.byteLength > maxBytes) {
       response.destroy();
-      throw new GroundlaneError("OUTPUT_LIMIT", "response", "Upstream response exceeds the byte limit");
+      if (!truncate) throw new GroundlaneError("OUTPUT_LIMIT", "response", "Upstream response exceeds the byte limit");
+      const keep = maxBytes - size;
+      if (keep > 0) chunks.push(chunk.subarray(0, keep));
+      size += Math.max(0, keep);
+      truncated = true;
+      break;
     }
+    size += chunk.byteLength;
     chunks.push(chunk);
   }
   const body = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
-  return body;
+  return { body, truncated };
 }
 
 function requestPinned(
@@ -107,7 +118,12 @@ export class SafeHttpFetcher implements HttpFetcher {
         current = resolveRedirect(destination.url, location);
         continue;
       }
-      const body = await withinDeadline((signal) => readBounded(response, request.maxBytes, signal), request.deadline, parent, "response");
+      const { body, truncated } = await withinDeadline(
+        (signal) => readBounded(response, request.maxBytes, signal, request.truncateAtMaxBytes === true),
+        request.deadline,
+        parent,
+        "response",
+      );
       return {
         requestedUrl: request.url,
         finalUrl: destination.url.href,
@@ -117,6 +133,7 @@ export class SafeHttpFetcher implements HttpFetcher {
         body,
         engine: "http",
         backend: "direct",
+        ...(truncated ? { bodyTruncated: true } : {}),
       };
     }
   }

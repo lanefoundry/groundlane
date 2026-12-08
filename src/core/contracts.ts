@@ -16,6 +16,8 @@ export interface RawDocument {
   engine: Engine;
   backend: string;
   blockedSubrequests?: number;
+  /** Set when the body was cut at maxBytes under truncateAtMaxBytes. */
+  bodyTruncated?: boolean;
 }
 
 export interface HttpFetchRequest {
@@ -24,6 +26,12 @@ export interface HttpFetchRequest {
   maxRedirects: number;
   deadline: Deadline;
   headers?: Readonly<Record<string, string>>;
+  /**
+   * Keep the first maxBytes of an oversized body (RawDocument.bodyTruncated)
+   * instead of failing with OUTPUT_LIMIT. Only for text callers that can use a
+   * prefix; binary parsers must leave this off.
+   */
+  truncateAtMaxBytes?: boolean;
 }
 
 export interface HttpFetcher {
