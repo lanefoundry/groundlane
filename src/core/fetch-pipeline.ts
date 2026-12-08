@@ -6,7 +6,7 @@ import type { Deadline } from "./limits.js";
 import type { SearchBudgetTracker } from "./search-budget.js";
 import { canUseSourceAwareDocs, isLikelyDocumentationUrl, type SourceResolver } from "./source-aware-docs.js";
 
-export interface FetchPipelineRequest { url: string; format: FetchFormat; render: RenderMode; extract?: ExtractMode; selector?: string; waitFor?: string; maxBytes: number; maxOutputChars: number; maxRedirects: number; deadline: Deadline }
+export interface FetchPipelineRequest { url: string; format: FetchFormat; render: RenderMode; extract?: ExtractMode; selector?: string; waitFor?: string; maxBytes: number; maxOutputChars: number; maxRedirects: number; deadline: Deadline; /** See HttpFetchRequest.truncateAtMaxBytes. */ truncateAtMaxBytes?: boolean }
 export interface FetchPipelineResult extends NormalizedDocument { raw: RawDocument; fallbackReason?: string }
 
 export function validateFetchPipelineRequest(request: FetchPipelineRequest): void {
@@ -56,7 +56,13 @@ export class FetchPipeline {
     }
     let raw: RawDocument;
     try {
-      raw = await this.http.fetch({ url: request.url, maxBytes: request.maxBytes, maxRedirects: request.maxRedirects, deadline: request.deadline }, signal);
+      raw = await this.http.fetch({
+        url: request.url,
+        maxBytes: request.maxBytes,
+        maxRedirects: request.maxRedirects,
+        deadline: request.deadline,
+        ...(request.truncateAtMaxBytes === true ? { truncateAtMaxBytes: true } : {}),
+      }, signal);
     } catch (error) {
       if (error instanceof GroundlaneError && error.code === "OUTPUT_LIMIT") {
         const sourceAware = triedProactiveSource && this.sourceResolver?.resolveManifests !== undefined
@@ -97,6 +103,13 @@ export class FetchPipeline {
         }
       }
       return this.browserFetch(request, signal, cause);
+    }
+    if (raw.bodyTruncated === true) {
+      normalized = {
+        ...normalized,
+        truncated: true,
+        warnings: [...normalized.warnings, `The page is larger than the ${request.maxBytes}-byte download limit; only its beginning was read.`],
+      };
     }
     return { ...normalized, raw };
   }

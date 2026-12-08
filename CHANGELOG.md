@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- `web_fetch` now returns content in pages (default 15,000 characters) instead
+  of the whole page up to `MAX_OUTPUT_CHARS`, which overflowed MCP clients'
+  tool-result limits. Responses carry `contentOffset`, `nextContentOffset`,
+  `totalContentChars`, `contentHash`, `sourceTruncated`, and a plain-text
+  `continuation` instruction; continuation calls pass `contentOffset` and
+  `expectedContentHash` and are served from a 5-minute in-process cache
+  (`cached: true`) when possible. Up to 1,000,000 characters of a page are kept
+  for paging, so long pages are no longer cut at the per-response bound.
+  Offsets are UTF-16 string indices and never split a surrogate pair.
+- `web_fetch` no longer fails with `OUTPUT_LIMIT` when a page is larger than
+  `MAX_RESPONSE_BYTES`: it reads the first `MAX_RESPONSE_BYTES`, sets
+  `sourceTruncated`, and adds a warning. Other tools keep failing on oversized
+  bodies (`HttpFetchRequest.truncateAtMaxBytes` is opt-in).
+- `web_fetch` accepts `question` (and `maxPassages`) to return only the
+  passages most relevant to a question, ranked locally with BM25 (CJK
+  bigrams), each with its offset and heading.
 - Added `document_compare` tool for structured block-level diffing of two
   documents (deterministic, no LLM or external API).
 - Added `document_ocr` (OCR.space), `document_transcribe` (Workers AI Whisper),
