@@ -3,6 +3,7 @@ import { z } from "zod";
 import { toGroundlaneError, type GroundlaneError } from "../core/errors.js";
 import { buildPersistedErrorEvent, type ErrorLogSink } from "../core/error-log.js";
 import type { ConcurrencyLimiter, Deadline } from "../core/limits.js";
+import { elapsedInToolCall } from "../core/tool-call-context.js";
 import { structuredToolError } from "../mcp/results.js";
 
 export const publicHintSchema = z.object({
@@ -54,7 +55,7 @@ export function toolError(error: unknown, ctx: ToolErrorContext = { tool: "unkno
       sink.record(buildPersistedErrorEvent({
         tool: ctx.tool,
         error: safe,
-        latencyMs: ctx.latencyMs ?? 0,
+        latencyMs: ctx.latencyMs ?? elapsedInToolCall() ?? 0,
       }));
     } catch {
       // Sink failure must not affect the user-facing envelope.
