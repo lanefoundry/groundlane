@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Error and usage telemetry now reach Workers Analytics Engine from the
+  container. `wrangler.jsonc` binds `ERROR_LOG` (dataset `groundlane_errors`)
+  and `USAGE_LOG` (dataset `groundlane_usage`); the container posts points to
+  the Worker's `groundlane-telemetry.internal` outbound handler, which
+  validates and writes them. Previously no binding existed, so production
+  recorded no errors at all. `web_fetch` writes one usage point per call
+  (host, content type, engine, mode, cache hit, truncation kind, outcome,
+  bytes, characters, duration; never the full URL, query, or question); the
+  layout is documented in `src/core/usage-log.ts`. Example:
+  `SELECT blob8 AS truncation, SUM(_sample_interval) AS calls FROM groundlane_usage
+  WHERE index1 = 'web_fetch' AND timestamp > NOW() - INTERVAL '30' DAY GROUP BY truncation`.
 - `web_fetch` now returns content in pages (default 15,000 characters) instead
   of the whole page up to `MAX_OUTPUT_CHARS`, which overflowed MCP clients'
   tool-result limits. Responses carry `contentOffset`, `nextContentOffset`,

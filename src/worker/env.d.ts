@@ -66,6 +66,8 @@ declare global {
       BROWSERLESS_TOKEN?: string;
       /** Cloudflare Analytics Engine dataset for groundlane error events. */
       ERROR_LOG?: AnalyticsEngineDataset;
+      /** Cloudflare Analytics Engine dataset for per-call usage events (see src/core/usage-log.ts). */
+      USAGE_LOG?: AnalyticsEngineDataset;
       /** Cloudflare account ID for SQL query API access. */
       ERROR_LOG_ACCOUNT_ID?: string;
       /** Cloudflare API token with Analytics Engine read scope. */

@@ -27,15 +27,19 @@ void test("actual ES2022 GroundlaneContainer class registers outbound hosts thro
   }
   const cacheHandler = (): void => undefined;
   const outputHandler = (): void => undefined;
+  const telemetryHandler = (): void => undefined;
   runInNewContext(emitted, {
     Container,
     DOCUMENT_CACHE_BRIDGE_HOST: "groundlane-cache.internal",
     DOCUMENT_OUTPUT_HOST: "groundlane-output.internal",
     handleDocumentCacheOutbound: cacheHandler,
     handleDocumentOutputOutbound: outputHandler,
+    TELEMETRY_BRIDGE_HOST: "groundlane-telemetry.internal",
+    handleTelemetryOutbound: telemetryHandler,
   }, { timeout: 1_000 });
   const handlers = registry.get("GroundlaneContainer");
   assert.ok(handlers, "class evaluation must call the SDK registration setter");
   assert.equal(handlers["groundlane-cache.internal"], cacheHandler);
   assert.equal(handlers["groundlane-output.internal"], outputHandler);
+  assert.equal(handlers["groundlane-telemetry.internal"], telemetryHandler);
 });

@@ -4,6 +4,9 @@ import type { Server } from "node:http";
 
 import { createGroundlaneServices } from "../composition.js";
 import { parseConfig } from "../config.js";
+import { BridgeAnalyticsWriter } from "../core/telemetry-bridge.js";
+import { setUsageWriter } from "../core/usage-log.js";
+import { MCP_SERVER_INFO } from "../mcp/server.js";
 import { createContainerApp } from "./app.js";
 
 const DEFAULT_PORT = 8080;
@@ -27,6 +30,11 @@ export function startContainerServer(
   options: StartContainerOptions = {},
 ): RunningContainerServer {
   const config = parseConfig(process.env);
+  // Under the Cloudflare Worker, GROUNDLANE_TELEMETRY_BRIDGE=1 means the Worker
+  // holds Analytics Engine bindings and accepts points on the telemetry host.
+  const bridge = process.env.GROUNDLANE_TELEMETRY_BRIDGE === "1";
+  const errorLogWriter = options.errorLogWriter ?? (bridge ? new BridgeAnalyticsWriter("error") : undefined);
+  if (bridge) setUsageWriter(new BridgeAnalyticsWriter("usage"), MCP_SERVER_INFO.version);
   const services = createGroundlaneServices(config);
   const app = createContainerApp({
     authToken: config.authToken,
@@ -37,7 +45,7 @@ export function startContainerServer(
     registryFactory: services.registryFactory,
     parseResolvedDocument: (input, resolved, context, signal) =>
       services.parseResolvedDocument(input, resolved, context, signal),
-    ...(options.errorLogWriter === undefined ? {} : { errorLogWriter: options.errorLogWriter }),
+    ...(errorLogWriter === undefined ? {} : { errorLogWriter }),
   });
   const server = app.listen(port, "0.0.0.0", () => {
     console.log(

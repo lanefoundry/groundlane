@@ -4,6 +4,7 @@ import test from "node:test";
 import type { FetchPipeline, FetchPipelineRequest, FetchPipelineResult } from "../../src/core/fetch-pipeline.js";
 import { FetchContentCache } from "../../src/core/fetch-content-cache.js";
 import { ConcurrencyLimiter } from "../../src/core/limits.js";
+import { setUsageWriter } from "../../src/core/usage-log.js";
 import { chunkContent, selectPassages, tokenize } from "../../src/core/passage-rank.js";
 import { createWebFetchModule, pageContent } from "../../src/tools/web-fetch.js";
 
@@ -246,4 +247,25 @@ void test("FetchContentCache expires entries and evicts by total size", () => {
   assert.equal(cache.size, 0);
   cache.set("k", entry("big", "x".repeat(11)));
   assert.equal(cache.size, 0, "entries larger than the whole budget are not cached");
+});
+
+void test("web_fetch records one usage event per call, including failures", async () => {
+  const points: Array<{ blobs?: readonly string[] }> = [];
+  setUsageWriter({ writeDataPoint: (point?: { blobs?: readonly string[] }) => { points.push(point ?? {}); } });
+  try {
+    const { call } = await setup({ [URL_A]: "z".repeat(3_000) });
+    const first = (await call({ url: URL_A, maxOutputChars: 1_000 })).data!;
+    await call({ url: URL_A, maxOutputChars: 1_000, contentOffset: first.nextContentOffset, expectedContentHash: first.contentHash });
+    await call({ url: URL_A, question: "zzz" });
+    await call({ url: URL_A, maxOutputChars: 1_000, contentOffset: 1_000, expectedContentHash: "0".repeat(64) });
+  } finally {
+    setUsageWriter(undefined);
+  }
+  // blobs: tool, version, host, contentType, engine, mode, cache, truncation, outcome
+  assert.deepEqual(points.map((point) => [point.blobs?.[2], point.blobs?.[5], point.blobs?.[6], point.blobs?.[8]]), [
+    ["example.com", "page", "miss", "ok"],
+    ["example.com", "continuation", "hit", "ok"],
+    ["example.com", "question", "miss", "ok"],
+    ["example.com", "continuation", "miss", "INVALID_INPUT"],
+  ]);
 });
