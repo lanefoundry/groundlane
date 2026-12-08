@@ -18,6 +18,8 @@ export interface CachedFetch {
     engine: "http" | "reader" | "browser";
     backend: string;
     blockedSubrequests?: number;
+    /** The download was cut at the byte limit (RawDocument.bodyTruncated). */
+    bodyTruncated?: boolean;
     title?: string;
     description?: string;
     author?: string;

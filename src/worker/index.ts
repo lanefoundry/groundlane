@@ -14,6 +14,8 @@ import {
 import { handleDocumentCacheOutbound } from "./document-cache-runtime.js";
 import { DOCUMENT_OUTPUT_HOST } from "../mcp/document-output-bridge.js";
 import { handleDocumentOutputOutbound } from "./document-output-outbound.js";
+import { TELEMETRY_BRIDGE_HOST } from "../core/telemetry-bridge.js";
+import { handleTelemetryOutbound } from "./telemetry-outbound.js";
 import { createEdgeDocumentOutputRuntime } from "./document-output-runtime.js";
 import { runDocumentJobTick, configuredDocumentJobRuntime } from "./document-job-runtime.js";
 import { scheduledDocumentWork } from "./document-schedule.js";
@@ -25,6 +27,7 @@ export class GroundlaneContainer extends Container<Cloudflare.Env> {
     this.outboundByHost = {
       [DOCUMENT_CACHE_BRIDGE_HOST]: handleDocumentCacheOutbound,
       [DOCUMENT_OUTPUT_HOST]: handleDocumentOutputOutbound,
+      [TELEMETRY_BRIDGE_HOST]: handleTelemetryOutbound,
     };
   }
 
@@ -44,6 +47,9 @@ export class GroundlaneContainer extends Container<Cloudflare.Env> {
     GROUNDLANE_MCP_REQUEST_STATE_SECRET:
       this.env.GROUNDLANE_MCP_REQUEST_STATE_SECRET ?? "",
     GROUNDLANE_INTERNAL_AUDIENCE: "groundlane-mcp-v2",
+    // Tells the container to send error and usage points to the telemetry host.
+    GROUNDLANE_TELEMETRY_BRIDGE:
+      this.env.ERROR_LOG !== undefined || this.env.USAGE_LOG !== undefined ? "1" : "",
     PORT: String(this.defaultPort),
     READER_BACKEND: this.env.READER_BACKEND ?? "disabled",
     BROWSER_BACKEND: this.env.BROWSER_BACKEND ?? "local",

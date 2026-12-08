@@ -8,6 +8,7 @@ import { FetchContentCache, type CachedFetch } from "../core/fetch-content-cache
 import type { FetchPipeline } from "../core/fetch-pipeline.js";
 import { Deadline, type ConcurrencyLimiter } from "../core/limits.js";
 import { selectPassages, type Passage } from "../core/passage-rank.js";
+import { hostOf, recordWebFetchUsage } from "../core/usage-log.js";
 import type { McpModule } from "../mcp/registry.js";
 import { structuredToolResult } from "../mcp/results.js";
 import { resultEnvelopeSchema, toolError, withConcurrency } from "./common.js";
@@ -169,6 +170,7 @@ export function createWebFetchModule(options: WebFetchModuleOptions): McpModule 
                   engine: result.raw.engine,
                   backend: result.raw.backend,
                   ...(result.raw.blockedSubrequests === undefined ? {} : { blockedSubrequests: result.raw.blockedSubrequests }),
+                  ...(result.raw.bodyTruncated === true ? { bodyTruncated: true } : {}),
                   ...(result.title === undefined ? {} : { title: result.title }),
                   ...(result.description === undefined ? {} : { description: result.description }),
                   ...(result.author === undefined ? {} : { author: result.author }),
@@ -232,8 +234,38 @@ export function createWebFetchModule(options: WebFetchModuleOptions): McpModule 
               warnings,
               ...(meta.fallbackReason === undefined ? {} : { fallbackReason: meta.fallbackReason }),
             };
+            // Without a byte cut, truncated can only come from the character bound; with one, compare lengths.
+            const charsTruncated = meta.bodyTruncated === true ? source.content.length >= maxSourceChars : meta.truncated;
+            recordWebFetchUsage({
+              host: hostOf(meta.finalUrl),
+              contentType: meta.contentType,
+              engine: meta.engine,
+              mode: input.question !== undefined ? "question" : input.contentOffset > 0 ? "continuation" : "page",
+              cache: cached ? "hit" : "miss",
+              truncation: meta.bodyTruncated === true
+                ? (charsTruncated ? "bytes+chars" : "bytes")
+                : (charsTruncated ? "chars" : "none"),
+              outcome: "ok",
+              rawBytes: meta.bytes,
+              totalContentChars: page.totalContentChars,
+              returnedChars: page.content.length,
+              durationMs: data.durationMs,
+            });
             return structuredToolResult({ ok: true, data });
           } catch (error) {
+            recordWebFetchUsage({
+              host: hostOf(input.url),
+              contentType: "",
+              engine: "",
+              mode: input.question !== undefined ? "question" : input.contentOffset > 0 ? "continuation" : "page",
+              cache: "miss",
+              truncation: "none",
+              outcome: error instanceof GroundlaneError ? error.code : "UNKNOWN",
+              rawBytes: 0,
+              totalContentChars: 0,
+              returnedChars: 0,
+              durationMs: performance.now() - started,
+            });
             return toolError(error, { tool: "fetch" });
           }
         },
