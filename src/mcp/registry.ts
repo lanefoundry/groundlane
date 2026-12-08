@@ -1,6 +1,7 @@
 import type { McpServer, ServerContext } from "@modelcontextprotocol/server";
 import type { AuditLogSink } from "../core/audit-log.js";
 import { hashInput } from "../core/audit-log.js";
+import { runInToolCall } from "../core/tool-call-context.js";
 import type { AuthenticatedPrincipal } from "../worker/auth.js";
 import { enforceStandardSchemaPolicy } from "./schema-policy.js";
 
@@ -87,7 +88,7 @@ export class McpRegistry {
           enforceStandardSchemaPolicy(config.outputSchema, "output");
         }
         const auditSink = this.#auditLog;
-        const wrappedCallback = auditSink !== undefined && name !== "audit_log"
+        const audited = auditSink !== undefined && name !== "audit_log"
           ? (async (...args: Parameters<typeof callback>) => {
               const start = Date.now();
               try {
@@ -115,6 +116,9 @@ export class McpRegistry {
               }
             }) as typeof callback
           : callback;
+        // Every handler runs inside a tool-call context (start time for error latency).
+        const wrappedCallback = ((...args: Parameters<typeof callback>) =>
+          runInToolCall(() => audited(...args))) as typeof callback;
         return Reflect.apply(originalRegisterTool, server, [name, config, wrappedCallback]);
       };
       try {
