@@ -1,3 +1,7 @@
+import type { AnalyticsEngineWriter } from "./core/error-log.js";
+import { setUsageWriter } from "./core/usage-log.js";
+import { MCP_SERVER_INFO } from "./mcp/server.js";
+
 import { DisabledBrowserBackend } from "./adapters/browser/disabled.js";
 import { CfBrowserRenderingBackend } from "./adapters/browser/cf-browser-rendering.js";
 import { HyperbrowserBackend } from "./adapters/browser/hyperbrowser.js";
@@ -105,12 +109,16 @@ import { YouBalanceChecker } from "./adapters/balance/you.js";
 export interface LiteEnvBindings {
   d1: D1DatabaseLike;
   r2: R2BucketLike;
+  /** Analytics Engine dataset (USAGE_LOG) for per-call usage points; omitted means none are written. */
+  usageLog?: AnalyticsEngineWriter | undefined;
 }
 
 export function createLiteGroundlaneServices(
   config: GroundlaneConfig,
   bindings: LiteEnvBindings,
 ): GroundlaneServices {
+  // The Worker serves tools itself here, so it writes usage points straight to its binding.
+  setUsageWriter(bindings.usageLog, MCP_SERVER_INFO.version);
   const artifactRetention = createArtifactRetentionPolicy({
     uploadMaxTtlSeconds: config.documentUploadMaxTtlSeconds,
     artifactMaxTtlSeconds: config.documentArtifactMaxTtlSeconds,

@@ -67,6 +67,7 @@ type ExtendedEnv = WorkerEnv & {
   GROUNDLANE_MODE?: string;
   MANAGED_TOKEN_D1?: D1Database;
   GROUNDLANE_ARTIFACTS?: R2Bucket;
+  USAGE_LOG?: AnalyticsEngineDataset;
   __MANAGED_STORE__?: ManagedTokenStore | null;
   __MANAGED_CLOCK__?: ManagedClock;
   __ADMIN_AUDIT__?: BoundedAuditLog;
@@ -210,6 +211,8 @@ function getLiteServices(env: ExtendedEnv): import("../provider-factories.js").G
   const bindings: LiteEnvBindings = {
     d1: env.MANAGED_TOKEN_D1 as unknown as import("../worker/d1-managed-store.js").D1DatabaseLike,
     r2: env.GROUNDLANE_ARTIFACTS as unknown as import("../worker/r2-immutable-blob.js").R2BucketLike,
+    // Readonly arrays in the writer interface; the binding accepts the same shape at runtime.
+    usageLog: env.USAGE_LOG as unknown as LiteEnvBindings["usageLog"],
   };
   cachedLiteServices = createLiteGroundlaneServices(config, bindings);
   return cachedLiteServices;
