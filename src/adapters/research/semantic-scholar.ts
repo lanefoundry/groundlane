@@ -79,6 +79,8 @@ export interface SemanticScholarOptions {
   pacer?: RequestPacer;
   now?: () => number;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** 429 retries before giving up. Default 2; 0 when another source can answer instead. */
+  maxRetries?: number;
 }
 
 function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -107,6 +109,7 @@ export class SemanticScholarProvider {
   private readonly pacer: RequestPacer;
   private readonly now: () => number;
   private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
+  private readonly maxRetries: number;
 
   constructor(options?: SemanticScholarOptions) {
     this.apiKey = options?.apiKey;
@@ -115,6 +118,7 @@ export class SemanticScholarProvider {
     this.pacer = options?.pacer ?? sharedPacer;
     this.now = options?.now ?? Date.now;
     this.sleep = options?.sleep ?? abortableSleep;
+    this.maxRetries = options?.maxRetries ?? MAX_RETRIES;
   }
 
   async search(
@@ -178,7 +182,7 @@ export class SemanticScholarProvider {
       void response.body?.cancel().catch(() => undefined);
       // Honor the server's requested wait; if it is too long for this call, give up rather than retry early.
       const wait = retryAfterMs(response.headers.get("retry-after"), this.now()) ?? 1_000 * 2 ** attempt;
-      if (attempt >= MAX_RETRIES || wait > MAX_RETRY_WAIT_MS || this.now() + wait >= deadline) {
+      if (attempt >= this.maxRetries || wait > MAX_RETRY_WAIT_MS || this.now() + wait >= deadline) {
         throw failure("RATE_LIMITED", this.apiKey === undefined
           ? "Semantic Scholar rate limit exceeded (no API key: requests share the public unauthenticated pool)"
           : "Semantic Scholar rate limit exceeded");

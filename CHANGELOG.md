@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- `paper_search` and `paper_lookup` fall back to OpenAlex when Semantic Scholar
+  is rate limited or failing; `engine` reports `openalex-api` for those
+  results, which carry OpenAlex work ids (`W…`) and no TL;DR, references or
+  citations. `paper_lookup` also accepts OpenAlex work ids. Set
+  `OPENALEX_API_KEY` for a free key's $1/day budget; without it OpenAlex
+  shares $0.10/day across everyone on the same egress IP.
+
+- `paper_search` and `paper_lookup` fall back to OpenAlex when Semantic Scholar
+  is rate limited or failing; `engine` reports `openalex-api` for those
+  results, which carry OpenAlex work ids (`W…`) and no TL;DR, references or
+  citations. `paper_lookup` also accepts OpenAlex work ids. Set
+  `OPENALEX_API_KEY` for a free key's $1/day budget; without it OpenAlex
+  shares $0.10/day across everyone on the same egress IP.
+- `paper_lookup` and `paper_search` no longer fail whenever Semantic Scholar
+  returns a numeric external id (`CorpusId`); Semantic Scholar calls are paced
+  and 429s retried, and the Worker now passes `SEMANTIC_SCHOLAR_API_KEY`,
+  `SEARCH_DAILY_REQUEST_BUDGETS` and other provider settings to the container.
+
 - Error and usage telemetry now reach Workers Analytics Engine from the
   container. `wrangler.jsonc` binds `ERROR_LOG` (dataset `groundlane_errors`)
   and `USAGE_LOG` (dataset `groundlane_usage`); the container posts points to

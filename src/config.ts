@@ -83,6 +83,7 @@ const environmentSchema = z.object({
   OCR_SPACE_API_KEY: optionalSecret,
   CLOUDCONVERT_API_KEY: optionalSecret,
   SEMANTIC_SCHOLAR_API_KEY: optionalSecret,
+  OPENALEX_API_KEY: optionalSecret,
   MINERU_API_KEY: optionalSecret,
   DOCUMENT_CACHE_EDGE_ENABLED: booleanFlag,
   DOCUMENT_OUTPUT_EDGE_ENABLED: booleanFlag,
@@ -141,6 +142,7 @@ export interface GroundlaneConfig {
   ocrSpaceApiKey?: string;
   cloudConvertApiKey?: string;
   semanticScholarApiKey?: string;
+  openAlexApiKey?: string;
   mineruApiKey?: string;
   crawl4aiBaseUrl?: string;
 }
@@ -314,6 +316,9 @@ export function parseConfig(
     ...(parsed.SEMANTIC_SCHOLAR_API_KEY === undefined
       ? {}
       : { semanticScholarApiKey: parsed.SEMANTIC_SCHOLAR_API_KEY }),
+    ...(parsed.OPENALEX_API_KEY === undefined
+      ? {}
+      : { openAlexApiKey: parsed.OPENALEX_API_KEY }),
     ...(parsed.MINERU_API_KEY === undefined
       ? {}
       : { mineruApiKey: parsed.MINERU_API_KEY }),
