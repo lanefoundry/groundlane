@@ -108,6 +108,7 @@ void test("an unactivated key falls back to keyless; a spent daily budget is not
   const { instance, urls } = provider([
     () => new Response("{}", { status: 403 }),
     () => Response.json(WORK),
+    () => Response.json({ results: [] }),
   ], "pending");
   assert.equal((await instance.getPaper("W3027879771", signal)).paperId, "W3027879771");
   assert.equal(urls[1]!.searchParams.has("api_key"), false);
@@ -159,4 +160,28 @@ void test("OpenAlex work ids go straight to OpenAlex", async () => {
   const fallback = new FallbackPaperProvider(primary, stub("openalex", "ok"));
   assert.equal((await fallback.getPaper("W3027879771", signal)).paperId, "openalex");
   assert.deepEqual(primary.calls, []);
+});
+
+void test("lookup lists references in the work's order and most-cited citations", async () => {
+  const { instance, urls } = provider([
+    () => Response.json({ ...WORK, referenced_works: ["https://openalex.org/W2", "https://openalex.org/W1", "junk"] }),
+    () => Response.json({ results: [{ id: "https://openalex.org/W1", display_name: "One" }, { id: "https://openalex.org/W2", display_name: "Two" }] }),
+    () => Response.json({ results: [{ id: "https://openalex.org/W9", display_name: "Citer" }, { id: "https://openalex.org/W8" }] }),
+  ]);
+  const paper = await instance.getPaper("arXiv:2005.11401", signal);
+  assert.deepEqual(paper.references, [{ paperId: "W2", title: "Two" }, { paperId: "W1", title: "One" }]);
+  assert.deepEqual(paper.citations, [{ paperId: "W9", title: "Citer" }]);
+  const filters = urls.slice(1).map((url) => url.searchParams.get("filter")).sort();
+  assert.deepEqual(filters, ["cites:W3027879771", "openalex_id:W2|W1"]);
+});
+
+void test("a failed citation list leaves citations null without failing the lookup", async () => {
+  const { instance } = provider([
+    () => Response.json(WORK),
+    () => new Response("boom", { status: 500 }),
+  ]);
+  const paper = await instance.getPaper("W3027879771", signal);
+  assert.equal(paper.title, WORK.display_name);
+  assert.deepEqual(paper.references, []);
+  assert.equal(paper.citations, null);
 });

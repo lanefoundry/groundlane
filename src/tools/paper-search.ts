@@ -184,7 +184,7 @@ export function createPaperSearchModule(
         "paper_lookup",
         {
           description:
-            "Look up a specific academic paper by Semantic Scholar ID, OpenAlex work ID, DOI, or ArXiv ID. Returns full metadata including references and citations from Semantic Scholar; when it is rate limited, DOIs, ArXiv and OpenAlex ids are answered by OpenAlex, without references or citations (null). Use paper_search to discover papers first, then paper_lookup for detailed metadata on a specific paper.",
+            "Look up a specific academic paper by Semantic Scholar ID, OpenAlex work ID, DOI, or ArXiv ID. Returns full metadata including references and citations from Semantic Scholar; when it is rate limited, DOIs, ArXiv and OpenAlex ids are answered by OpenAlex, listing up to 100 references and the 100 most-cited citing papers. Use paper_search to discover papers first, then paper_lookup for detailed metadata on a specific paper.",
           inputSchema: paperLookupInputSchema,
           outputSchema: resultEnvelopeSchema(lookupDataSchema),
         },
