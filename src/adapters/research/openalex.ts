@@ -12,6 +12,9 @@ const WORK_FIELDS = [
 
 const MAX_RETRY_WAIT_MS = 2_000;
 
+/** References and citations listed per lookup: one 100-result list call each. */
+const MAX_LINKED_WORKS = 100;
+
 function failure(
   code: "UPSTREAM_ERROR" | "INVALID_INPUT" | "RATE_LIMITED",
   message: string,
@@ -106,8 +109,46 @@ export class OpenAlexProvider {
     if (path === undefined) {
       throw failure("INVALID_INPUT", "OpenAlex accepts OpenAlex work ids (W…), DOIs and arXiv ids");
     }
-    const params = new URLSearchParams({ select: WORK_FIELDS });
-    return normalizeWork(await this.request(`${ORIGIN}${path}?${params.toString()}`, signal));
+    const params = new URLSearchParams({ select: `${WORK_FIELDS},referenced_works` });
+    const work = await this.request(`${ORIGIN}${path}?${params.toString()}`, signal);
+    const paper = normalizeWork(work);
+    if (paper.paperId === "") return paper;
+    const referenced = (Array.isArray(record(work)?.referenced_works) ? record(work)!.referenced_works as unknown[] : [])
+      .map(shortId)
+      .filter((id): id is string => id !== null && /^W\d+$/u.test(id))
+      .slice(0, MAX_LINKED_WORKS);
+    // Titles cost one list call each ($0.0001); a failure leaves that list null rather than failing the lookup.
+    const [references, citations] = await Promise.all([
+      referenced.length === 0
+        ? Promise.resolve([])
+        : this.linkedWorks(`openalex_id:${referenced.join("|")}`, undefined, signal).catch(() => null),
+      this.linkedWorks(`cites:${paper.paperId}`, "cited_by_count:desc", signal).catch(() => null),
+    ]);
+    // List results come back in relevance order; keep the work's own reference order.
+    const order = new Map(referenced.map((id, index) => [id, index]));
+    references?.sort((a, b) => (order.get(a.paperId) ?? 0) - (order.get(b.paperId) ?? 0));
+    return { ...paper, references, citations };
+  }
+
+  /** Ids and titles of up to MAX_LINKED_WORKS works matching an OpenAlex filter. */
+  private async linkedWorks(
+    filter: string,
+    sort: string | undefined,
+    signal: AbortSignal,
+  ): Promise<{ paperId: string; title: string }[]> {
+    const params = new URLSearchParams({
+      filter,
+      select: "id,display_name",
+      per_page: String(MAX_LINKED_WORKS),
+      ...(sort === undefined ? {} : { sort }),
+    });
+    const body = await this.request(`${ORIGIN}/works?${params.toString()}`, signal) as { results?: unknown[] };
+    return (body.results ?? []).flatMap((raw) => {
+      const work = record(raw);
+      const paperId = shortId(work?.id);
+      const title = str(work?.display_name);
+      return paperId === null || title === null ? [] : [{ paperId, title }];
+    });
   }
 
   private async request(url: string, signal: AbortSignal): Promise<unknown> {
@@ -238,7 +279,7 @@ export function normalizeWork(raw: unknown): PaperMetadata {
     url: paperId === "" ? "" : `https://openalex.org/${paperId}`,
     openAccessPdf: str(record(work.best_oa_location)?.pdf_url),
     fieldsOfStudy: fields.length > 0 ? fields : null,
-    // OpenAlex lists reference ids without titles; fetching titles would cost extra calls.
+    // Search results leave these out; getPaper fills them with extra list calls.
     references: null,
     citations: null,
   };

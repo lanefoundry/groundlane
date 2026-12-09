@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- When OpenAlex answers `paper_lookup`, it now lists references (up to 100)
+  and the 100 most-cited citing papers with titles, at one extra list call
+  ($0.0001) each; either list is null if its call fails.
+
 - `paper_search` and `paper_lookup` fall back to OpenAlex when Semantic Scholar
   is rate limited or failing; `engine` reports `openalex-api` for those
   results, which carry OpenAlex work ids (`W…`) and no TL;DR, references or
