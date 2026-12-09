@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- `paper_search` and `paper_lookup` record usage points in `groundlane_usage`
+  (index = tool name; blobs: tool, version, engine, fallback, outcome;
+  doubles: results, seconds, references, citations). Lite mode now writes
+  usage for `web_fetch` and the paper tools straight to the `USAGE_LOG` binding.
+- A browser challenge wait bounded by the request deadline now always reports
+  `DEADLINE_EXCEEDED`; a timer firing a few microseconds early could turn it
+  into `UPSTREAM_ERROR` (about 2% of such timeouts).
+
 - When OpenAlex answers `paper_lookup`, it now lists references (up to 100)
   and the 100 most-cited citing papers with titles, at one extra list call
   ($0.0001) each; either list is null if its call fails.
