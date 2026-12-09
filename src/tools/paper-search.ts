@@ -8,6 +8,7 @@ import {
   SemanticScholarProvider,
 } from "../adapters/research/semantic-scholar.js";
 import { GroundlaneError } from "../core/errors.js";
+import { recordPaperUsage } from "../core/usage-log.js";
 import { Deadline, type ConcurrencyLimiter, withinDeadline } from "../core/limits.js";
 import type { McpModule } from "../mcp/registry.js";
 import { structuredToolResult } from "../mcp/results.js";
@@ -93,6 +94,15 @@ interface PaperProvider {
   getPaper(paperId: string, signal: AbortSignal): Promise<PaperMetadata>;
 }
 
+/** Which engine answered (or failed last) and whether the fallback was tried; filled in by FallbackPaperProvider. */
+export interface PaperAnswerTrace {
+  engine: string;
+  fallback: boolean;
+}
+
+export const PRIMARY_PAPER_ENGINE = "semantic-scholar-api";
+export const FALLBACK_PAPER_ENGINE = "openalex-api";
+
 /** Whether the fallback may answer after the primary failed with `error`. */
 function shouldFallBack(error: unknown, signal: AbortSignal): boolean {
   if (signal.aborted) return false;
@@ -110,28 +120,47 @@ export class FallbackPaperProvider implements PaperProvider {
     private readonly fallback: PaperProvider,
   ) {}
 
-  async search(query: string, signal: AbortSignal, limit: number, offset: number): Promise<PaperSearchResult> {
+  async search(
+    query: string,
+    signal: AbortSignal,
+    limit: number,
+    offset: number,
+    trace: PaperAnswerTrace = { engine: "", fallback: false },
+  ): Promise<PaperSearchResult> {
+    trace.engine = PRIMARY_PAPER_ENGINE;
     try {
       return await this.primary.search(query, signal, limit, offset);
     } catch (error) {
       if (!shouldFallBack(error, signal)) throw error;
+      Object.assign(trace, { engine: FALLBACK_PAPER_ENGINE, fallback: true });
       return this.fallback.search(query, signal, limit, offset);
     }
   }
 
-  async getPaper(paperId: string, signal: AbortSignal): Promise<PaperMetadata> {
+  async getPaper(
+    paperId: string,
+    signal: AbortSignal,
+    trace: PaperAnswerTrace = { engine: "", fallback: false },
+  ): Promise<PaperMetadata> {
     // OpenAlex work ids mean nothing to Semantic Scholar.
     if (/^(?:W\d+|https?:\/\/openalex\.org\/W\d+)$/iu.test(paperId.trim())) {
+      trace.engine = FALLBACK_PAPER_ENGINE;
       return this.fallback.getPaper(paperId, signal);
     }
+    trace.engine = PRIMARY_PAPER_ENGINE;
     try {
       return await this.primary.getPaper(paperId, signal);
     } catch (error) {
       // Semantic Scholar hashes and corpus ids cannot be resolved by OpenAlex.
       if (!shouldFallBack(error, signal) || openAlexWorkPath(paperId) === undefined) throw error;
+      Object.assign(trace, { engine: FALLBACK_PAPER_ENGINE, fallback: true });
       return this.fallback.getPaper(paperId, signal);
     }
   }
+}
+
+function outcomeOf(error: unknown): string {
+  return error instanceof GroundlaneError ? error.code : "UNKNOWN";
 }
 
 export function createPaperSearchModule(
@@ -159,6 +188,8 @@ export function createPaperSearchModule(
         },
         async (input, context) => {
           const deadline = new Deadline(options.requestTimeoutMs);
+          const started = performance.now();
+          const trace: PaperAnswerTrace = { engine: "", fallback: false };
           try {
             const result = await withConcurrency(
               options.limiter,
@@ -166,15 +197,17 @@ export function createPaperSearchModule(
               context.mcpReq.signal,
               () =>
                 withinDeadline(
-                  (signal) => provider.search(input.query, signal, input.limit, input.offset),
+                  (signal) => provider.search(input.query, signal, input.limit, input.offset, trace),
                   deadline,
                   context.mcpReq.signal,
                   "paper-search",
                 ),
             );
 
+            recordPaperUsage({ tool: "paper_search", ...trace, outcome: "ok", resultCount: result.papers.length, referenceCount: 0, citationCount: 0, durationMs: performance.now() - started });
             return structuredToolResult({ ok: true, data: result });
           } catch (error) {
+            recordPaperUsage({ tool: "paper_search", ...trace, outcome: outcomeOf(error), resultCount: 0, referenceCount: 0, citationCount: 0, durationMs: performance.now() - started });
             return toolError(error, { tool: "paper_search" });
           }
         },
@@ -184,12 +217,14 @@ export function createPaperSearchModule(
         "paper_lookup",
         {
           description:
-            "Look up a specific academic paper by Semantic Scholar ID, OpenAlex work ID, DOI, or ArXiv ID. Returns full metadata including references and citations from Semantic Scholar; when it is rate limited, DOIs, ArXiv and OpenAlex ids are answered by OpenAlex, listing up to 100 references and the 100 most-cited citing papers. Use paper_search to discover papers first, then paper_lookup for detailed metadata on a specific paper.",
+            "Look up a specific academic paper by Semantic Scholar ID, OpenAlex work ID, DOI, or ArXiv ID. Returns full metadata including references and citations from Semantic Scholar; when it is rate limited, DOIs, ArXiv and OpenAlex ids are answered by OpenAlex, listing up to 100 references and the 100 most-cited citing papers; OpenAlex sometimes merges unrelated records into one work, so its references can include entries that do not belong to the paper. Use paper_search to discover papers first, then paper_lookup for detailed metadata on a specific paper.",
           inputSchema: paperLookupInputSchema,
           outputSchema: resultEnvelopeSchema(lookupDataSchema),
         },
         async (input, context) => {
           const deadline = new Deadline(options.requestTimeoutMs);
+          const started = performance.now();
+          const trace: PaperAnswerTrace = { engine: "", fallback: false };
           try {
             const result = await withConcurrency(
               options.limiter,
@@ -197,15 +232,17 @@ export function createPaperSearchModule(
               context.mcpReq.signal,
               () =>
                 withinDeadline(
-                  (signal) => provider.getPaper(input.paperId, signal),
+                  (signal) => provider.getPaper(input.paperId, signal, trace),
                   deadline,
                   context.mcpReq.signal,
                   "paper-lookup",
                 ),
             );
 
+            recordPaperUsage({ tool: "paper_lookup", ...trace, outcome: "ok", resultCount: 1, referenceCount: result.references?.length ?? 0, citationCount: result.citations?.length ?? 0, durationMs: performance.now() - started });
             return structuredToolResult({ ok: true, data: result });
           } catch (error) {
+            recordPaperUsage({ tool: "paper_lookup", ...trace, outcome: outcomeOf(error), resultCount: 0, referenceCount: 0, citationCount: 0, durationMs: performance.now() - started });
             return toolError(error, { tool: "paper_lookup" });
           }
         },
