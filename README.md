@@ -415,7 +415,8 @@ The tools below use external services that are separate from the search provider
 | [OCR.space](https://ocr.space/OCRAPI) | `document_ocr` | `OCR_SPACE_API_KEY` | 25,000 requests/month (permanent) | No |
 | [Cloudflare Workers AI](https://dash.cloudflare.com/) | `document_transcribe` | `CF_BROWSER_ACCOUNT_ID` + `CF_BROWSER_API_TOKEN` | 10,000 Neurons/day (permanent) | No |
 | [CloudConvert](https://cloudconvert.com/api/v2) | `document_convert` (modern-office output only) | `CLOUDCONVERT_API_KEY` | 25 conversions/day (permanent) | No |
-| [Semantic Scholar](https://www.semanticscholar.org/product/api#api-key-form) | `paper_search` / `paper_lookup` | `SEMANTIC_SCHOLAR_API_KEY` | 100 req/s with key; ~1 req/min without | No |
+| [Semantic Scholar](https://www.semanticscholar.org/product/api#api-key-form) | `paper_search` / `paper_lookup` | `SEMANTIC_SCHOLAR_API_KEY` | 1 req/s with key; without one, a shared public pool that is often exhausted | No |
+| [OpenAlex](https://openalex.org/settings/api) | `paper_search` / `paper_lookup` fallback | `OPENALEX_API_KEY` | $1/day with a free key (~1,000 searches, lookups free); $0.10/day per egress IP without | No |
 | [Hyperbrowser](https://app.hyperbrowser.ai/) | `web_fetch` (browser render) | `HYPERBROWSER_API_KEY` | 1,000 credits once (not renewable) | No |
 | [Crawl4AI](https://github.com/unclecode/crawl4ai) | `web_content` | `CRAWL4AI_BASE_URL` | Open source; run `docker run -p 11235:11235 unclecode/crawl4ai` then set URL | N/A |
 | [SearXNG](https://docs.searxng.org/) | `web_search` | `SEARXNG_BASE_URL` | Open source; run `docker run -p 8888:8080 searxng/searxng` then set URL; unlimited searches | N/A |

@@ -65,6 +65,7 @@ declare global {
       YOU_API_KEY?: string;
       BROWSERLESS_TOKEN?: string;
       SEMANTIC_SCHOLAR_API_KEY?: string;
+      OPENALEX_API_KEY?: string;
       OCR_SPACE_API_KEY?: string;
       CLOUDCONVERT_API_KEY?: string;
       MINERU_API_KEY?: string;

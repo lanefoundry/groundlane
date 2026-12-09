@@ -301,6 +301,7 @@ export function createLiteGroundlaneServices(
     }),
     createPaperSearchModule({
       apiKey: config.semanticScholarApiKey,
+      openAlexApiKey: config.openAlexApiKey,
       limiter,
       requestTimeoutMs: config.requestTimeoutMs,
       maxOutputChars: config.maxOutputChars,

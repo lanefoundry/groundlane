@@ -490,6 +490,7 @@ export function createGroundlaneServices(config: GroundlaneConfig): GroundlaneSe
     }),
     createPaperSearchModule({
       apiKey: config.semanticScholarApiKey,
+      openAlexApiKey: config.openAlexApiKey,
       limiter,
       requestTimeoutMs: config.requestTimeoutMs,
       maxOutputChars: config.maxOutputChars,

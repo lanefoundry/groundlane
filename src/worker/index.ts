@@ -75,6 +75,7 @@ export class GroundlaneContainer extends Container<Cloudflare.Env> {
     YOU_API_KEY: this.env.YOU_API_KEY ?? "",
     SEARCH_DAILY_REQUEST_BUDGETS: this.env.SEARCH_DAILY_REQUEST_BUDGETS ?? "",
     SEMANTIC_SCHOLAR_API_KEY: this.env.SEMANTIC_SCHOLAR_API_KEY ?? "",
+    OPENALEX_API_KEY: this.env.OPENALEX_API_KEY ?? "",
     OCR_SPACE_API_KEY: this.env.OCR_SPACE_API_KEY ?? "",
     CLOUDCONVERT_API_KEY: this.env.CLOUDCONVERT_API_KEY ?? "",
     MINERU_API_KEY: this.env.MINERU_API_KEY ?? "",
