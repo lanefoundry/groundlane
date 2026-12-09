@@ -64,6 +64,18 @@ declare global {
       SERPER_API_KEY?: string;
       YOU_API_KEY?: string;
       BROWSERLESS_TOKEN?: string;
+      SEMANTIC_SCHOLAR_API_KEY?: string;
+      OCR_SPACE_API_KEY?: string;
+      CLOUDCONVERT_API_KEY?: string;
+      MINERU_API_KEY?: string;
+      HYPERBROWSER_API_KEY?: string;
+      CF_BROWSER_ACCOUNT_ID?: string;
+      CF_BROWSER_API_TOKEN?: string;
+      CF_BROWSER_DAILY_BUDGET_MS?: string;
+      BROWSERLESS_MONTHLY_UNITS?: string;
+      JINA_READER_RPM?: string;
+      CRAWL4AI_BASE_URL?: string;
+      SEARXNG_BASE_URL?: string;
       /** Cloudflare Analytics Engine dataset for groundlane error events. */
       ERROR_LOG?: AnalyticsEngineDataset;
       /** Cloudflare Analytics Engine dataset for per-call usage events (see src/core/usage-log.ts). */
