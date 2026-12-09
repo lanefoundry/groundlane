@@ -53,8 +53,13 @@ export async function waitForChallengeToClear(
   }
   const startedAt = performance.now();
   requestDeadline.remainingMs("browser-challenge", startedAt);
+  const requestRemainingMs = requestDeadline.expiresAt - startedAt;
+  // Decide up front which deadline bounds the wait. Re-reading the clock after a
+  // timeout is unreliable: Node timers have millisecond granularity and can fire
+  // slightly before performance.now() reaches expiresAt.
+  const boundedByRequest = requestRemainingMs <= timeoutMs;
   const challengeDeadline = new Deadline(
-    Math.min(timeoutMs, requestDeadline.expiresAt - startedAt),
+    Math.min(timeoutMs, requestRemainingMs),
     startedAt,
   );
   try {
@@ -68,6 +73,7 @@ export async function waitForChallengeToClear(
     }
   } catch (error) {
     if (error instanceof GroundlaneError && error.code === "DEADLINE_EXCEEDED") {
+      if (boundedByRequest) throw error;
       try {
         requestDeadline.remainingMs("browser-challenge");
       } catch {
