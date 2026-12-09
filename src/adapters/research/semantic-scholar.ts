@@ -46,14 +46,75 @@ const SEARCH_FIELDS = [
   "url", "openAccessPdf", "fieldsOfStudy",
 ].join(",");
 
+/**
+ * Semantic Scholar limits: unauthenticated requests share one pool across all
+ * users and are throttled under load; an API key starts at 1 request/second on
+ * all endpoints (https://www.semanticscholar.org/product/api). Calls are spaced
+ * per process accordingly, and a 429 is retried after Retry-After or a backoff
+ * while the call's time budget allows.
+ */
+const KEYED_INTERVAL_MS = 1_100;
+const KEYLESS_INTERVAL_MS = 250;
+const MAX_RETRIES = 2;
+const MAX_RETRY_WAIT_MS = 10_000;
+
+/** Spaces calls so at most one starts per interval. Shared by every provider instance in a process. */
+export class RequestPacer {
+  private nextSlotAt = 0;
+
+  /** Milliseconds the caller must wait before its call may start. */
+  reserve(now: number, intervalMs: number): number {
+    const start = Math.max(now, this.nextSlotAt);
+    this.nextSlotAt = start + intervalMs;
+    return start - now;
+  }
+}
+
+const sharedPacer = new RequestPacer();
+
+export interface SemanticScholarOptions {
+  apiKey?: string | undefined;
+  timeoutMs?: number | undefined;
+  fetch?: typeof fetch;
+  pacer?: RequestPacer;
+  now?: () => number;
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+}
+
+function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (ms <= 0) { resolve(); return; }
+    const timer = setTimeout(() => { signal.removeEventListener("abort", onAbort); resolve(); }, ms);
+    const onAbort = (): void => { clearTimeout(timer); reject(signal.reason as Error); };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+/** Retry-After in milliseconds (seconds or HTTP date), or undefined. */
+function retryAfterMs(value: string | null, now: number): number | undefined {
+  if (value === null) return undefined;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1_000;
+  const date = Date.parse(value);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - now);
+}
+
 export class SemanticScholarProvider {
   readonly providerId = "semantic-scholar";
   private readonly apiKey: string | undefined;
   private readonly timeoutMs: number;
+  private readonly fetchImpl: typeof fetch;
+  private readonly pacer: RequestPacer;
+  private readonly now: () => number;
+  private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
 
-  constructor(options?: { apiKey?: string | undefined; timeoutMs?: number | undefined }) {
+  constructor(options?: SemanticScholarOptions) {
     this.apiKey = options?.apiKey;
     this.timeoutMs = options?.timeoutMs ?? 15_000;
+    this.fetchImpl = options?.fetch ?? ((input, init) => fetch(input, init));
+    this.pacer = options?.pacer ?? sharedPacer;
+    this.now = options?.now ?? Date.now;
+    this.sleep = options?.sleep ?? abortableSleep;
   }
 
   async search(
@@ -94,21 +155,37 @@ export class SemanticScholarProvider {
   }
 
   private async request(url: string, signal: AbortSignal): Promise<unknown> {
+    const deadline = this.now() + this.timeoutMs;
+    const interval = this.apiKey === undefined ? KEYLESS_INTERVAL_MS : KEYED_INTERVAL_MS;
     let response: Response;
-    try {
-      response = await fetch(url, {
-        headers: {
-          "user-agent": "Groundlane/0.1.0",
-          ...(this.apiKey === undefined ? {} : { "x-api-key": this.apiKey }),
-        },
-        signal: AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)]),
-      });
-    } catch {
-      signal.throwIfAborted();
-      throw failure("UPSTREAM_ERROR", "Semantic Scholar request failed");
+    for (let attempt = 0; ; attempt += 1) {
+      await this.sleep(this.pacer.reserve(this.now(), interval), signal);
+      const remaining = deadline - this.now();
+      if (remaining <= 0) throw failure("RATE_LIMITED", "Semantic Scholar rate limit exceeded");
+      try {
+        response = await this.fetchImpl(url, {
+          headers: {
+            "user-agent": "Groundlane/0.1.0",
+            ...(this.apiKey === undefined ? {} : { "x-api-key": this.apiKey }),
+          },
+          signal: AbortSignal.any([signal, AbortSignal.timeout(remaining)]),
+        });
+      } catch {
+        signal.throwIfAborted();
+        throw failure("UPSTREAM_ERROR", "Semantic Scholar request failed");
+      }
+      if (response.status !== 429) break;
+      void response.body?.cancel().catch(() => undefined);
+      // Honor the server's requested wait; if it is too long for this call, give up rather than retry early.
+      const wait = retryAfterMs(response.headers.get("retry-after"), this.now()) ?? 1_000 * 2 ** attempt;
+      if (attempt >= MAX_RETRIES || wait > MAX_RETRY_WAIT_MS || this.now() + wait >= deadline) {
+        throw failure("RATE_LIMITED", this.apiKey === undefined
+          ? "Semantic Scholar rate limit exceeded (no API key: requests share the public unauthenticated pool)"
+          : "Semantic Scholar rate limit exceeded");
+      }
+      await this.sleep(wait, signal);
     }
 
-    if (response.status === 429) throw failure("RATE_LIMITED", "Semantic Scholar rate limit exceeded");
     if (response.status === 404) throw failure("INVALID_INPUT", "Paper not found");
     if (!response.ok) {
       void response.body?.cancel().catch(() => undefined);
@@ -142,7 +219,7 @@ function normalizePaper(raw: unknown): PaperMetadata {
       ? str((p.tldr as Record<string, unknown>).text)
       : null,
     externalIds: p.externalIds !== null && typeof p.externalIds === "object"
-      ? (p.externalIds as Readonly<Record<string, string>>)
+      ? normalizeExternalIds(p.externalIds as Record<string, unknown>)
       : null,
     url: str(p.url) ?? "",
     openAccessPdf: p.openAccessPdf !== null && typeof p.openAccessPdf === "object" && p.openAccessPdf !== undefined
@@ -160,4 +237,14 @@ function normalizePaper(raw: unknown): PaperMetadata {
 
 function str(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
+/** Semantic Scholar returns some ids as numbers (e.g. CorpusId); the output schema promises strings. */
+function normalizeExternalIds(raw: Record<string, unknown>): Readonly<Record<string, string>> {
+  const ids: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value === "string") ids[key] = value;
+    else if (typeof value === "number" && Number.isFinite(value)) ids[key] = String(value);
+  }
+  return ids;
 }
