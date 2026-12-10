@@ -1057,6 +1057,7 @@ void test("remote MCP lists and executes all Groundlane MVP tools", async () => 
         corpus?: { effectiveExpiresAt?: string };
         runtime?: {
           cacheEnabled?: boolean;
+          cacheDisabledReason?: string;
           cacheDefaultMode?: string;
           uploadAvailable?: boolean;
           artifactSourceAvailable?: boolean;
@@ -1074,6 +1075,7 @@ void test("remote MCP lists and executes all Groundlane MVP tools", async () => 
     assert.match(policyEnvelope.data?.corpus?.effectiveExpiresAt ?? "", /^\d{4}-/u);
     assert.deepEqual(policyEnvelope.data?.runtime, {
       cacheEnabled: false,
+      cacheDisabledReason: "config_disabled",
       cacheDefaultMode: "use",
       uploadAvailable: false,
       artifactSourceAvailable: false,

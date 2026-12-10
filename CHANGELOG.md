@@ -8,6 +8,26 @@
   of synchronous CPU on a desktop core and stalled every concurrent request
   for that long; small pages fetched alongside it now finish in milliseconds.
   Output is unchanged; Lite mode still converts inline.
+- `document_policy` now reports `runtime.cacheDisabledReason`
+  (`config_disabled`, `missing_bindings` or `missing_signing_secret`) when
+  `cacheEnabled` is false. Production had the document cache off for a long
+  time because `GROUNDLANE_INTERNAL_SIGNING_SECRET` was never set, and the
+  tool only said `cacheEnabled: false`. The Worker passes the reason to the
+  container as `DOCUMENT_CACHE_DISABLED_REASON`; it names the missing input,
+  never a secret value. A test now checks that `wrangler.jsonc` and
+  `wrangler.staging.jsonc` turn the cache on once the secret is present.
+
+- Lite mode now records tool errors in `groundlane_errors` through the
+  `ERROR_LOG` binding, with the same row layout and 256-character message
+  bound as the container. `wrangler.lite.jsonc` now binds both `ERROR_LOG`
+  and `USAGE_LOG`; before, lite deploys wrote no usage points despite the
+  `USAGE_LOG` support above. Without a binding nothing is written.
+- `pnpm run` and `pnpm exec` now fail with `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN`
+  when `node_modules` no longer matches `pnpm-lock.yaml`
+  (`verifyDepsBeforeRun: error` in `pnpm-workspace.yaml`). A stale checkout
+  previously ran typecheck against old packages, such as
+  `@cloudflare/workers-oauth-provider` 0.10.3 instead of 1.4.0, and reported
+  misleading type errors. Run `pnpm install` to fix.
 - `paper_search` and `paper_lookup` record usage points in `groundlane_usage`
   (index = tool name; blobs: tool, version, engine, fallback, outcome;
   doubles: results, seconds, references, citations). Lite mode now writes

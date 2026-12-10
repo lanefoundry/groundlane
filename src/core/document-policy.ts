@@ -16,6 +16,15 @@
 import { GroundlaneError, hint } from "./errors.js";
 import { DEFAULT_ARTIFACT_RETENTION_POLICY } from "./artifact-retention-policy.js";
 
+/** Why the document cache is off; the Worker computes it from config, bindings and secrets. */
+export const DOCUMENT_CACHE_DISABLED_REASONS = [
+  "config_disabled",
+  "missing_bindings",
+  "missing_signing_secret",
+] as const;
+
+export type DocumentCacheDisabledReason = (typeof DOCUMENT_CACHE_DISABLED_REASONS)[number];
+
 export interface PolicyExpiryRequest {
   readonly relativeTtlSeconds?: number;
   readonly absoluteExpiresAtMs?: number;

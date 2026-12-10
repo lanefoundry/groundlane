@@ -177,6 +177,10 @@ export function createGroundlaneServices(config: GroundlaneConfig): GroundlaneSe
     ? undefined
     : new DurableDocumentCacheRepository(documentCacheStore, { payloads: documentCachePayloads });
   const documentCacheEnabled = config.documentCacheEdgeEnabled || documentCache !== undefined;
+  // Self-hosted: no state path and no edge bridge means the operator left it off.
+  const documentCacheDisabledReason = documentCacheEnabled
+    ? undefined
+    : config.documentCacheDisabledReason ?? "config_disabled";
   const documentOutputStore = config.documentArtifactStatePath === undefined ? undefined
     : new SqliteDurableRecordStore(config.documentArtifactStatePath, "document-output-v1");
   const documentOutputBlobs = config.documentArtifactStatePath === undefined ? undefined
@@ -550,6 +554,7 @@ export function createGroundlaneServices(config: GroundlaneConfig): GroundlaneSe
           requestState: context.requestState,
           runtime: {
             cacheEnabled: documentCacheEnabled,
+            ...(documentCacheDisabledReason === undefined ? {} : { cacheDisabledReason: documentCacheDisabledReason }),
             uploadAvailable: config.artifactEdgeEnabled,
             artifactSourceAvailable: config.artifactEdgeEnabled,
             durableCorporaAvailable: durableCorpus !== undefined,
