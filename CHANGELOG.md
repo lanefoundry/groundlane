@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- `pnpm run` and `pnpm exec` now fail with `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN`
+  when `node_modules` no longer matches `pnpm-lock.yaml`
+  (`verifyDepsBeforeRun: error` in `pnpm-workspace.yaml`). A stale checkout
+  previously ran typecheck against old packages, such as
+  `@cloudflare/workers-oauth-provider` 0.10.3 instead of 1.4.0, and reported
+  misleading type errors. Run `pnpm install` to fix.
 - `paper_search` and `paper_lookup` record usage points in `groundlane_usage`
   (index = tool name; blobs: tool, version, engine, fallback, outcome;
   doubles: results, seconds, references, citations). Lite mode now writes
