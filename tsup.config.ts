@@ -1,7 +1,11 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: ["src/container/server.ts"],
+  // normalize-worker is loaded by path from server.js (new URL("./normalize-worker.js", import.meta.url)).
+  entry: {
+    server: "src/container/server.ts",
+    "normalize-worker": "src/container/normalize-worker.ts",
+  },
   format: ["esm"],
   platform: "node",
   target: "node22",

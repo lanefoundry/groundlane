@@ -8,6 +8,10 @@ import { canUseSourceAwareDocs, isLikelyDocumentationUrl, type SourceResolver } 
 
 export interface FetchPipelineRequest { url: string; format: FetchFormat; render: RenderMode; extract?: ExtractMode; selector?: string; waitFor?: string; maxBytes: number; maxOutputChars: number; maxRedirects: number; deadline: Deadline; /** See HttpFetchRequest.truncateAtMaxBytes. */ truncateAtMaxBytes?: boolean }
 export interface FetchPipelineResult extends NormalizedDocument { raw: RawDocument; fallbackReason?: string }
+/** Same contract as normalizeDocument; lets the Node container move large conversions off the event loop. */
+export type DocumentNormalizer = (raw: RawDocument, format: FetchFormat, maxChars: number, selector?: string, extract?: ExtractMode) => Promise<NormalizedDocument>;
+const inlineNormalizer: DocumentNormalizer = (raw, format, maxChars, selector, extract) =>
+  Promise.resolve().then(() => normalizeDocument(raw, format, maxChars, selector, extract));
 
 export function validateFetchPipelineRequest(request: FetchPipelineRequest): void {
   if (!Number.isInteger(request.maxBytes) || request.maxBytes < 1 || !Number.isInteger(request.maxOutputChars) || request.maxOutputChars < 1 || !Number.isInteger(request.maxRedirects) || request.maxRedirects < 0 || request.maxRedirects > 20) {
@@ -38,6 +42,7 @@ export class FetchPipeline {
     private readonly reader?: ReaderBackend,
     private readonly backendBudget?: SearchBudgetTracker,
     private readonly sourceResolver?: SourceResolver,
+    private readonly normalize: DocumentNormalizer = inlineNormalizer,
   ) {}
   async fetch(request: FetchPipelineRequest, signal?: AbortSignal): Promise<FetchPipelineResult> {
     validateFetchPipelineRequest(request);
@@ -49,7 +54,7 @@ export class FetchPipeline {
     const proactiveSource = await this.sourceResolver?.resolveProactively?.(request, signal);
     if (proactiveSource !== undefined) {
       return {
-        ...normalizeDocument(proactiveSource.raw, request.format, request.maxOutputChars, undefined, request.extract),
+        ...(await this.normalize(proactiveSource.raw, request.format, request.maxOutputChars, undefined, request.extract)),
         raw: proactiveSource.raw,
         fallbackReason: proactiveSource.reason,
       };
@@ -70,7 +75,7 @@ export class FetchPipeline {
           : await this.sourceResolver?.resolve(request, signal);
         if (sourceAware !== undefined) {
           return {
-            ...normalizeDocument(sourceAware.raw, request.format, request.maxOutputChars, undefined, request.extract),
+            ...(await this.normalize(sourceAware.raw, request.format, request.maxOutputChars, undefined, request.extract)),
             raw: sourceAware.raw,
             fallbackReason: sourceAware.reason,
           };
@@ -87,7 +92,7 @@ export class FetchPipeline {
       return this.browserFetch(request, signal, "http_upstream_failure");
     }
     let normalized: NormalizedDocument;
-    try { normalized = normalizeDocument(raw, request.format, request.maxOutputChars, request.selector, request.extract); }
+    try { normalized = await this.normalize(raw, request.format, request.maxOutputChars, request.selector, request.extract); }
     catch (error) {
       if (request.render === "auto" && error instanceof GroundlaneError && error.stage === "selector") return this.browserFetch(request, signal, "selector_unmet");
       throw error;
@@ -154,7 +159,7 @@ export class FetchPipeline {
     );
     this.backendBudget?.tryConsume("jina");
     return {
-      ...normalizeDocument(raw, request.format, request.maxOutputChars, undefined, request.extract),
+      ...(await this.normalize(raw, request.format, request.maxOutputChars, undefined, request.extract)),
       raw,
       fallbackReason: reason,
     };
@@ -170,6 +175,6 @@ export class FetchPipeline {
     }
     const raw = await this.browser.fetch({ url: request.url, maxBytes: request.maxBytes, deadline: request.deadline, ...(request.selector ? { selector: request.selector } : {}), ...(request.waitFor ? { waitFor: request.waitFor } : {}) }, signal);
     this.backendBudget?.tryConsume("browserless");
-    return { ...normalizeDocument(raw, request.format, request.maxOutputChars, undefined, request.extract), raw, ...(reason ? { fallbackReason: reason } : {}) };
+    return { ...(await this.normalize(raw, request.format, request.maxOutputChars, undefined, request.extract)), raw, ...(reason ? { fallbackReason: reason } : {}) };
   }
 }

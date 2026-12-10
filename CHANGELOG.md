@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The Node container converts fetched bodies of 64 KiB or more (HTML parse,
+  Reader extraction, Markdown) on worker threads (at most 2, never more than
+  `MAX_CONCURRENCY`). Converting a 1.1 MB page such as RFC 9110 took 0.6–1.2 s
+  of synchronous CPU on a desktop core and stalled every concurrent request
+  for that long; small pages fetched alongside it now finish in milliseconds.
+  Output is unchanged; Lite mode still converts inline.
 - `document_policy` now reports `runtime.cacheDisabledReason`
   (`config_disabled`, `missing_bindings` or `missing_signing_secret`) when
   `cacheEnabled` is false. Production had the document cache off for a long
