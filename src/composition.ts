@@ -8,6 +8,7 @@ import { YouBalanceChecker } from "./adapters/balance/you.js";
 import { LinkupResearchProvider } from "./adapters/research/linkup.js";
 import { LocalPlaywrightBrowserBackend } from "./adapters/browser/local-playwright.js";
 import { SafeHttpFetcher } from "./adapters/http/undici-fetcher.js";
+import { NormalizeWorkerPool } from "./container/normalize-pool.js";
 import { SqliteDurableRecordStore } from "./adapters/state/sqlite-durable-store.js";
 import { SqliteImmutableBlobStore } from "./adapters/state/sqlite-immutable-blob.js";
 import { DurableArtifactRepository } from "./core/durable-artifacts.js";
@@ -155,12 +156,16 @@ export function createGroundlaneServices(config: GroundlaneConfig): GroundlaneSe
   }
   const backendBudget = new CompositeSearchBudget(backendBudgetTrackers);
   const httpFetcher = new SafeHttpFetcher();
+  // Large-page conversion runs off the event loop. The basic container has a
+  // fraction of a vCPU, so extra workers would add memory, not throughput.
+  const normalizePool = new NormalizeWorkerPool({ size: Math.min(config.maxConcurrency, 2) });
   const fetchPipeline = new FetchPipeline(
     httpFetcher,
     browser,
     reader,
     backendBudget,
     new SourceAwareDocsResolver(httpFetcher),
+    normalizePool.normalize,
   );
   const documentCacheStore = config.documentCacheStatePath === undefined
     ? undefined
@@ -649,6 +654,7 @@ export function createGroundlaneServices(config: GroundlaneConfig): GroundlaneSe
       corpusIndex?.close();
       asyncTaskStore?.close();
       await browser.close?.();
+      await normalizePool.close();
     },
   };
 }

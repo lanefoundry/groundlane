@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
+import { Worker } from "node:worker_threads";
 
 const STARTUP_TIMEOUT_MS = 10_000;
 const MAX_DIAGNOSTIC_CHARS = 4_000;
@@ -73,3 +74,25 @@ const outcome = await exited;
 assert.equal(outcome.signal, null);
 assert.equal(outcome.code, 0);
 process.stdout.write("Container bundle startup check passed\n");
+
+// server.js loads this file by path for large-page conversion; check it is emitted and runs.
+const worker = new Worker(new URL("../dist/container/normalize-worker.js", import.meta.url));
+try {
+  /** @type {{ ok: boolean, value?: { content: string } }} */
+  const reply = await new Promise((resolve, reject) => {
+    worker.once("message", (/** @type {{ ok: boolean, value?: { content: string } }} */ message) => resolve(message));
+    worker.once("error", reject);
+    worker.postMessage({
+      id: 1,
+      raw: { requestedUrl: "https://example.com/", finalUrl: "https://example.com/", status: 200, headers: {}, contentType: "text/html", body: new TextEncoder().encode("<html><body><article><h1>Bundle</h1><p>worker check</p></article></body></html>"), engine: "http", backend: "direct" },
+      format: "markdown",
+      maxChars: 1_000,
+      extract: "full",
+    });
+  });
+  assert.equal(reply.ok, true, JSON.stringify(reply));
+  assert.match(reply.value?.content ?? "", /# Bundle/);
+} finally {
+  await worker.terminate();
+}
+process.stdout.write("Container normalize worker check passed\n");

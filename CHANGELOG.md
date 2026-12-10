@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The Node container converts fetched bodies of 64 KiB or more (HTML parse,
+  Reader extraction, Markdown) on worker threads (at most 2, never more than
+  `MAX_CONCURRENCY`). Converting a 1.1 MB page such as RFC 9110 took 0.6–1.2 s
+  of synchronous CPU on a desktop core and stalled every concurrent request
+  for that long; small pages fetched alongside it now finish in milliseconds.
+  Output is unchanged; Lite mode still converts inline.
 - `paper_search` and `paper_lookup` record usage points in `groundlane_usage`
   (index = tool name; blobs: tool, version, engine, fallback, outcome;
   doubles: results, seconds, references, citations). Lite mode now writes
