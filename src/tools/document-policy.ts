@@ -7,7 +7,9 @@ import {
 import { z } from "zod";
 
 import {
+  DOCUMENT_CACHE_DISABLED_REASONS,
   getDocumentPolicyView,
+  type DocumentCacheDisabledReason,
   type DocumentPolicyOverrides,
   type DocumentPolicyBoundsOverrides,
   type PolicyExpiryRequest,
@@ -67,6 +69,8 @@ const documentPolicyDataSchema = z.object({
   corpus: policySectionSchema,
   runtime: z.object({
     cacheEnabled: z.boolean(),
+    // Present only when cacheEnabled is false: which deployment input turned it off.
+    cacheDisabledReason: z.enum(DOCUMENT_CACHE_DISABLED_REASONS).optional(),
     cacheDefaultMode: z.literal("use"),
     uploadAvailable: z.boolean(),
     artifactSourceAvailable: z.boolean(),
@@ -103,6 +107,7 @@ export interface DocumentPolicyModuleOptions {
   now?: (() => number) | undefined;
   runtime?: {
     readonly cacheEnabled?: boolean;
+    readonly cacheDisabledReason?: DocumentCacheDisabledReason;
     readonly uploadAvailable?: boolean;
     readonly artifactSourceAvailable?: boolean;
     readonly durableAsyncJobsAvailable?: boolean;
@@ -311,8 +316,12 @@ export function createDocumentPolicyModule(options: DocumentPolicyModuleOptions)
 }
 
 function runtimeView(options: DocumentPolicyModuleOptions) {
+  const cacheEnabled = options.runtime?.cacheEnabled ?? false;
   return {
-    cacheEnabled: options.runtime?.cacheEnabled ?? false,
+    cacheEnabled,
+    ...(cacheEnabled
+      ? {}
+      : { cacheDisabledReason: options.runtime?.cacheDisabledReason ?? "config_disabled" as const }),
     cacheDefaultMode: "use" as const,
     uploadAvailable: options.runtime?.uploadAvailable ?? false,
     artifactSourceAvailable: options.runtime?.artifactSourceAvailable ?? false,

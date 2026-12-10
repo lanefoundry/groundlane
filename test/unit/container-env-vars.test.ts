@@ -3,8 +3,10 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import { z } from "zod";
 
 import { parseConfig } from "../../src/config.js";
+import { CLOUDFLARE_SECRET_DEFINITIONS } from "../../src/core/cloudflare-secrets.js";
 import { DEFAULT_SEARCH_PROVIDER_BUDGETS_VALUE, DEFAULT_SEARCH_PROVIDER_ORDER_VALUE } from "../../src/core/search-provider-catalog.js";
 
 /**
@@ -85,3 +87,78 @@ void test("configured daily budgets and the Semantic Scholar key reach the conta
   assert.equal(envVars.SEARCH_DAILY_REQUEST_BUDGETS, "you:100");
   assert.equal(envVars.SEMANTIC_SCHOLAR_API_KEY, "s2-key");
 });
+
+const wranglerConfigSchema = z.object({
+  d1_databases: z.array(z.object({ binding: z.string() })).default([]),
+  r2_buckets: z.array(z.object({ binding: z.string() })).default([]),
+  vars: z.record(z.string(), z.string()).default({}),
+});
+
+/** Reads a checked-in Wrangler config: its vars plus a stub object per D1/R2 binding. */
+async function wranglerEnv(name: string) {
+  const text = await readFile(new URL(`../../${name}`, import.meta.url), "utf8");
+  const parsed = ts.parseConfigFileTextToJson(name, text);
+  assert.equal(parsed.error, undefined);
+  const config = wranglerConfigSchema.parse(parsed.config as unknown);
+  const bindings = [...config.d1_databases, ...config.r2_buckets].map((entry) => entry.binding);
+  const env: Record<string, unknown> = {
+    ...config.vars,
+    ...Object.fromEntries(bindings.map((binding) => [binding, {}])),
+  };
+  return { vars: config.vars, bindings, env };
+}
+
+const SIGNING_SECRET = "s".repeat(32);
+
+for (const name of ["wrangler.jsonc", "wrangler.staging.jsonc"]) {
+  void test(`${name}: the document cache is on with the signing secret and says why it is off without it`, async () => {
+    const { env } = await wranglerEnv(name);
+    const base = { ...env, GROUNDLANE_AUTH_TOKEN: "t".repeat(32) };
+
+    const enabled = await containerEnvVars({ ...base, GROUNDLANE_INTERNAL_SIGNING_SECRET: SIGNING_SECRET });
+    assert.equal(enabled.DOCUMENT_CACHE_EDGE_ENABLED, "true");
+    assert.equal(enabled.DOCUMENT_CACHE_DISABLED_REASON, "");
+    const enabledConfig = parseConfig(enabled);
+    assert.equal(enabledConfig.documentCacheEdgeEnabled, true);
+    assert.equal(enabledConfig.documentCacheDisabledReason, undefined);
+
+    // The production incident: the secret was never set, so the cache was silently off.
+    const noSecret = await containerEnvVars(base);
+    assert.equal(noSecret.DOCUMENT_CACHE_EDGE_ENABLED, "false");
+    assert.equal(noSecret.DOCUMENT_CACHE_DISABLED_REASON, "missing_signing_secret");
+    assert.equal(parseConfig(noSecret).documentCacheDisabledReason, "missing_signing_secret");
+
+    const blankSecret = await containerEnvVars({ ...base, GROUNDLANE_INTERNAL_SIGNING_SECRET: "   " });
+    assert.equal(blankSecret.DOCUMENT_CACHE_EDGE_ENABLED, "false");
+    assert.equal(blankSecret.DOCUMENT_CACHE_DISABLED_REASON, "missing_signing_secret");
+
+    for (const binding of ["MANAGED_TOKEN_D1", "GROUNDLANE_ARTIFACTS"]) {
+      const withoutBinding: Record<string, unknown> = { ...base, GROUNDLANE_INTERNAL_SIGNING_SECRET: SIGNING_SECRET };
+      delete withoutBinding[binding];
+      const missing = await containerEnvVars(withoutBinding);
+      assert.equal(missing.DOCUMENT_CACHE_EDGE_ENABLED, "false");
+      assert.equal(missing.DOCUMENT_CACHE_DISABLED_REASON, "missing_bindings");
+    }
+
+    const off = await containerEnvVars({
+      ...base,
+      DOCUMENT_CACHE_EDGE_ENABLED: "false",
+      GROUNDLANE_INTERNAL_SIGNING_SECRET: SIGNING_SECRET,
+    });
+    assert.equal(off.DOCUMENT_CACHE_EDGE_ENABLED, "false");
+    assert.equal(off.DOCUMENT_CACHE_DISABLED_REASON, "config_disabled");
+  });
+
+  void test(`${name}: enabling the document cache declares every input it is gated on`, async () => {
+    const { vars, bindings } = await wranglerEnv(name);
+    if (vars.DOCUMENT_CACHE_EDGE_ENABLED !== "true") return;
+    for (const binding of ["MANAGED_TOKEN_D1", "GROUNDLANE_ARTIFACTS"]) {
+      assert.ok(bindings.includes(binding), `${name} enables the document cache but does not bind ${binding}`);
+    }
+    assert.ok(
+      CLOUDFLARE_SECRET_DEFINITIONS.some((definition) => definition.name === "GROUNDLANE_INTERNAL_SIGNING_SECRET"),
+      "list GROUNDLANE_INTERNAL_SIGNING_SECRET in src/core/cloudflare-secrets.ts so secret setup asks for it",
+    );
+    assert.ok(!("GROUNDLANE_INTERNAL_SIGNING_SECRET" in vars), "the signing secret must be a secret, not a plain var");
+  });
+}

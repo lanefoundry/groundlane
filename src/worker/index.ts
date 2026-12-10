@@ -108,6 +108,16 @@ export class GroundlaneContainer extends Container<Cloudflare.Env> {
       (this.env.GROUNDLANE_INTERNAL_SIGNING_SECRET ?? "").trim().length > 0
         ? "true"
         : "false",
+    // Why the cache bridge is off, so document_policy can say so; empty when on.
+    // Names only which input is missing, never a value.
+    DOCUMENT_CACHE_DISABLED_REASON:
+      this.env.DOCUMENT_CACHE_EDGE_ENABLED !== "true"
+        ? "config_disabled"
+        : this.env.MANAGED_TOKEN_D1 === undefined || this.env.GROUNDLANE_ARTIFACTS === undefined
+          ? "missing_bindings"
+          : (this.env.GROUNDLANE_INTERNAL_SIGNING_SECRET ?? "").trim().length === 0
+            ? "missing_signing_secret"
+            : "",
     DOCUMENT_OUTPUT_EDGE_ENABLED:
       this.env.DOCUMENT_OUTPUT_EDGE_ENABLED === "true" &&
       this.env.MANAGED_TOKEN_D1 !== undefined &&

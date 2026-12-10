@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `document_policy` now reports `runtime.cacheDisabledReason`
+  (`config_disabled`, `missing_bindings` or `missing_signing_secret`) when
+  `cacheEnabled` is false. Production had the document cache off for a long
+  time because `GROUNDLANE_INTERNAL_SIGNING_SECRET` was never set, and the
+  tool only said `cacheEnabled: false`. The Worker passes the reason to the
+  container as `DOCUMENT_CACHE_DISABLED_REASON`; it names the missing input,
+  never a secret value. A test now checks that `wrangler.jsonc` and
+  `wrangler.staging.jsonc` turn the cache on once the secret is present.
+
 - Lite mode now records tool errors in `groundlane_errors` through the
   `ERROR_LOG` binding, with the same row layout and 256-character message
   bound as the container. `wrangler.lite.jsonc` now binds both `ERROR_LOG`
