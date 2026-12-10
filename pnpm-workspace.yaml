@@ -1,2 +1,6 @@
 packages:
   - 'arena'
+
+# Fail `pnpm run` / `pnpm exec` when node_modules no longer matches the lockfile
+# (e.g. a stale checkout after pulling). Fix with `pnpm install`.
+verifyDepsBeforeRun: error
