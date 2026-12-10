@@ -35,7 +35,8 @@ import { ResearchRouter } from "./core/research-router.js";
 import { SearchRouter } from "./core/search-router.js";
 import { CompositeSearchBudget, DailySearchBudget, MinuteRateLimiter, MonthlySearchBudget } from "./core/search-budget.js";
 import { CrawlJobManager } from "./core/crawl-jobs.js";
-import { NoopErrorSink } from "./core/error-log.js";
+import { CloudflareErrorSink, NoopErrorSink } from "./core/error-log.js";
+import { getErrorLogSink, setErrorLogSink } from "./tools/common.js";
 import { createArtifactRetentionPolicy } from "./core/artifact-retention-policy.js";
 import { documentCacheBindingIdentity } from "./core/document-cache-contract.js";
 import { createMcpRegistry } from "./mcp/registry.js";
@@ -111,6 +112,8 @@ export interface LiteEnvBindings {
   r2: R2BucketLike;
   /** Analytics Engine dataset (USAGE_LOG) for per-call usage points; omitted means none are written. */
   usageLog?: AnalyticsEngineWriter | undefined;
+  /** Analytics Engine dataset (ERROR_LOG) for tool error events; omitted means none are written. */
+  errorLog?: AnalyticsEngineWriter | undefined;
 }
 
 export function createLiteGroundlaneServices(
@@ -119,6 +122,9 @@ export function createLiteGroundlaneServices(
 ): GroundlaneServices {
   // The Worker serves tools itself here, so it writes usage points straight to its binding.
   setUsageWriter(bindings.usageLog, MCP_SERVER_INFO.version);
+  // Same for tool errors: the container reaches ERROR_LOG through the telemetry bridge,
+  // lite writes through CloudflareErrorSink directly (same row layout and message bound).
+  setErrorLogSink(bindings.errorLog === undefined ? undefined : new CloudflareErrorSink(bindings.errorLog));
   const artifactRetention = createArtifactRetentionPolicy({
     uploadMaxTtlSeconds: config.documentUploadMaxTtlSeconds,
     artifactMaxTtlSeconds: config.documentArtifactMaxTtlSeconds,
@@ -314,7 +320,7 @@ export function createLiteGroundlaneServices(
       requestTimeoutMs: config.requestTimeoutMs,
       maxOutputChars: config.maxOutputChars,
     }),
-    createErrorLogModule({ sink: new NoopErrorSink(), cloudflareQuery: undefined }),
+    createErrorLogModule({ sink: getErrorLogSink() ?? new NoopErrorSink(), cloudflareQuery: undefined }),
   ];
 
   return {

@@ -27,6 +27,16 @@
       "bucket_name": "groundlane-artifacts"
     }
   ],
+  "analytics_engine_datasets": [
+    {
+      "binding": "ERROR_LOG",
+      "dataset": "groundlane_errors"
+    },
+    {
+      "binding": "USAGE_LOG",
+      "dataset": "groundlane_usage"
+    }
+  ],
   "vars": {
     "GROUNDLANE_MODE": "lite",
     "SEARCH_PROVIDER_ORDER": "tavily,exa,brave,you,keenable,browserbase,firecrawl,linkup,parallel,serpapi",
