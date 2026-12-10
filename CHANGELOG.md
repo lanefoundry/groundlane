@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Lite mode now records tool errors in `groundlane_errors` through the
+  `ERROR_LOG` binding, with the same row layout and 256-character message
+  bound as the container. `wrangler.lite.jsonc` now binds both `ERROR_LOG`
+  and `USAGE_LOG`; before, lite deploys wrote no usage points despite the
+  `USAGE_LOG` support above. Without a binding nothing is written.
 - `pnpm run` and `pnpm exec` now fail with `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN`
   when `node_modules` no longer matches `pnpm-lock.yaml`
   (`verifyDepsBeforeRun: error` in `pnpm-workspace.yaml`). A stale checkout
