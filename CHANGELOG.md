@@ -3,9 +3,10 @@
 ## Unreleased
 
 - Lite mode now records tool errors in `groundlane_errors` through the
-  `ERROR_LOG` binding (added to `wrangler.lite.jsonc`), with the same row
-  layout and 256-character message bound as the container. Without the
-  binding nothing is written, as before.
+  `ERROR_LOG` binding, with the same row layout and 256-character message
+  bound as the container. `wrangler.lite.jsonc` now binds both `ERROR_LOG`
+  and `USAGE_LOG`; before, lite deploys wrote no usage points despite the
+  `USAGE_LOG` support above. Without a binding nothing is written.
 - `paper_search` and `paper_lookup` record usage points in `groundlane_usage`
   (index = tool name; blobs: tool, version, engine, fallback, outcome;
   doubles: results, seconds, references, citations). Lite mode now writes

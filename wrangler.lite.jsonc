@@ -31,6 +31,10 @@
     {
       "binding": "ERROR_LOG",
       "dataset": "groundlane_errors"
+    },
+    {
+      "binding": "USAGE_LOG",
+      "dataset": "groundlane_usage"
     }
   ],
   "vars": {
