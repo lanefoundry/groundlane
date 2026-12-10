@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The container now records why its listener rejected a request: a
+  `container_auth_rejected` log line and a `groundlane_errors` row with tool
+  `container_auth`, the auth profile as the stage and the reason code (for
+  example `missing_bearer`, `missing_context`, `forged`) as the hint. Since
+  `GROUNDLANE_INTERNAL_SIGNING_SECRET` was set, deploys show about a minute of
+  401s while the container rolls out; this tells which side refused. No token,
+  header or principal is recorded.
 - The Node container converts fetched bodies of 64 KiB or more (HTML parse,
   Reader extraction, Markdown) on worker threads (at most 2, never more than
   `MAX_CONCURRENCY`). Converting a 1.1 MB page such as RFC 9110 took 0.6–1.2 s

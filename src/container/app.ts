@@ -5,7 +5,7 @@ import express, {
   type RequestHandler,
   type Response,
 } from "express";
-import { timingSafeEqual } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 
 import { CloudflareErrorSink, type ErrorLogSink } from "../core/error-log.js";
 import { setErrorLogSink } from "../tools/common.js";
@@ -123,13 +123,39 @@ function errorBody(
   });
 }
 
+/**
+ * Logs why the listener refused a request, so auth mismatches (for example a
+ * Worker and a container that disagree on the auth profile during a rollout)
+ * can be told apart. Reasons are fixed codes from verifyContainerAuth; no
+ * token, header or principal is recorded.
+ */
+function recordAuthRejection(sink: ErrorLogSink, profile: string, reason: string): void {
+  console.warn(JSON.stringify({ level: "warn", event: "container_auth_rejected", profile, reason }));
+  try {
+    sink.record({
+      id: randomUUID(),
+      timestamp: new Date().toISOString(),
+      tool: "container_auth",
+      code: "UNAUTHORIZED",
+      stage: profile,
+      hintCode: reason,
+      message: `Container listener rejected the request (${reason})`,
+      retryable: false,
+      latencyMs: 0,
+    });
+  } catch {
+    // Telemetry never affects the response.
+  }
+}
+
 function buildSink(options: ContainerAppOptions): ErrorLogSink {
   if (options.errorLogWriter === undefined) return { record: () => undefined };
   return new CloudflareErrorSink(options.errorLogWriter);
 }
 
 export function createContainerApp(options: ContainerAppOptions = {}): express.Express {
-  setErrorLogSink(buildSink(options));
+  const errorSink = buildSink(options);
+  setErrorLogSink(errorSink);
   const app = express();
   const authToken = options.authToken ?? process.env.GROUNDLANE_AUTH_TOKEN ?? "";
   const internalSigningSecret =
@@ -307,6 +333,7 @@ export function createContainerApp(options: ContainerAppOptions = {}): express.E
         clock,
       );
       if (!decision.ok) {
+        recordAuthRejection(errorSink, authProfile, decision.reason);
         response.setHeader("www-authenticate", 'Bearer realm="groundlane"');
         errorBody(
           response,
