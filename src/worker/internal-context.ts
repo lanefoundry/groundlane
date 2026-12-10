@@ -21,6 +21,12 @@ export const CALLER_INTERNAL_HEADERS: readonly string[] = [
 export const INTERNAL_ISSUER = "groundlane-worker";
 export const INTERNAL_MAX_TTL_MS = 60_000;
 export const INTERNAL_DEFAULT_TTL_MS = 30_000;
+/**
+ * Tolerated clock skew for iat: a freshly started container's clock can trail
+ * the Worker's by a little, which must not reject a token minted a moment ago.
+ * exp gets no allowance.
+ */
+export const INTERNAL_CLOCK_SKEW_MS = 5_000;
 
 export interface InternalContextPayload {
   readonly iss: string;
@@ -316,7 +322,8 @@ export async function verifyInternalContext(
   if (typeof payload.iat !== "number" || typeof payload.exp !== "number" || !Number.isInteger(payload.iat) || !Number.isInteger(payload.exp)) {
     return { ok: false, reason: "time" };
   }
-  if (!(payload.iat <= now && now < payload.exp)) return { ok: false, reason: "expired" };
+  if (payload.iat > now + INTERNAL_CLOCK_SKEW_MS) return { ok: false, reason: "not_yet_valid" };
+  if (now >= payload.exp) return { ok: false, reason: "expired" };
   if (payload.exp - payload.iat > INTERNAL_MAX_TTL_MS) return { ok: false, reason: "ttl" };
   return { ok: true, payload: payload as InternalContextPayload };
 }

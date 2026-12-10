@@ -312,26 +312,28 @@ async function proxyDataPlane(
       const digest = await crypto.subtle.digest("SHA-256", body);
       bodySha256 = `sha256-${[...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
     }
-    const token = await mintInternalContext(
-      {
-        signingSecret,
-        audience: CONTAINER_INSTANCE_NAME,
-        method: request.method,
-        path: url.pathname,
-        requestId,
-        principal,
-        credentialBinding,
-        ...(bodySha256 === undefined
-          ? {}
-          : { purpose: INTERNAL_ARTIFACT_PURPOSE, bodySha256 }),
-      },
-      subtle,
-      getManagedClock(env),
-    );
-    const forContainer = buildContainerRequestWithInternalContext(sanitized, token, requestId);
     try {
       const container = env.GROUNDLANE_CONTAINER.getByName(CONTAINER_INSTANCE_NAME);
       await ensureContainerStarted(container);
+      // Mint only once the container is up: a cold start during a rollout can
+      // outlast the token's TTL, and the container would reject it as expired.
+      const token = await mintInternalContext(
+        {
+          signingSecret,
+          audience: CONTAINER_INSTANCE_NAME,
+          method: request.method,
+          path: url.pathname,
+          requestId,
+          principal,
+          credentialBinding,
+          ...(bodySha256 === undefined
+            ? {}
+            : { purpose: INTERNAL_ARTIFACT_PURPOSE, bodySha256 }),
+        },
+        subtle,
+        getManagedClock(env),
+      );
+      const forContainer = buildContainerRequestWithInternalContext(sanitized, token, requestId);
       const response = await container.fetch(forContainer);
       const headers = new Headers(response.headers);
       headers.set("x-request-id", requestId);
