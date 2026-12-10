@@ -51,7 +51,7 @@ existing expiry and normal cleanup policy.
 | `DOCUMENT_CACHE_STATE_PATH` | Optional SQLite file for durable self-hosted `document_parse` cache | Unset (cache disabled) |
 | `DOCUMENT_ARTIFACT_STATE_PATH` | Optional SQLite file for self-hosted oversized document result bytes and metadata; mounts `document_result_read_text` / `document_result_read` / `document_result_delete` | Unset |
 | `DOCUMENT_OUTPUT_EDGE_ENABLED` | Opt-in signed Container-to-Worker output storage in D1/R2; requires internal signing and native bindings | `false` |
-| `DOCUMENT_CACHE_EDGE_ENABLED` | Explicitly use the private Cloudflare D1/R2 cache bridge; requires D1, R2, and `GROUNDLANE_INTERNAL_SIGNING_SECRET` | `false` locally; `true` in the reference Worker config |
+| `DOCUMENT_CACHE_EDGE_ENABLED` | Explicitly use the private Cloudflare D1/R2 cache bridge; requires D1, R2, and `GROUNDLANE_INTERNAL_SIGNING_SECRET`; when any is missing the Worker turns it off and `document_policy` reports `runtime.cacheDisabledReason` (`config_disabled`, `missing_bindings`, or `missing_signing_secret`) | `false` locally; `true` in the reference Worker config |
 | `ASYNC_TASK_STATE_PATH` | Optional SQLite file for durable self-hosted Linkup research tasks | Unset (async research tools fail closed) |
 | `DOCUMENT_CACHE_DEFAULT_TTL_SECONDS` | Default `document_parse` cache TTL | `86400` (24 hours) |
 | `DOCUMENT_CACHE_MAX_TTL_SECONDS` | Operator maximum caller cache TTL | `2592000` (30 days) |

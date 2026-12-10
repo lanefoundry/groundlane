@@ -13,6 +13,10 @@ import {
   UPLOAD_DEFAULT_TTL_SECONDS,
   UPLOAD_HARD_MAX_TTL_SECONDS,
 } from "./core/artifact-retention-policy.js";
+import {
+  DOCUMENT_CACHE_DISABLED_REASONS,
+  type DocumentCacheDisabledReason,
+} from "./core/document-policy.js";
 
 const positiveInt = (minimum: number, maximum: number) =>
   z.coerce.number().int().min(minimum).max(maximum);
@@ -86,6 +90,10 @@ const environmentSchema = z.object({
   OPENALEX_API_KEY: optionalSecret,
   MINERU_API_KEY: optionalSecret,
   DOCUMENT_CACHE_EDGE_ENABLED: booleanFlag,
+  DOCUMENT_CACHE_DISABLED_REASON: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.enum(DOCUMENT_CACHE_DISABLED_REASONS).optional(),
+  ),
   DOCUMENT_OUTPUT_EDGE_ENABLED: booleanFlag,
   GROUNDLANE_INTERNAL_SIGNING_SECRET: optionalSecret,
   DOCUMENT_UPLOAD_MAX_TTL_SECONDS: positiveInt(
@@ -134,6 +142,8 @@ export interface GroundlaneConfig {
   asyncTaskEdgeEnabled: boolean;
   artifactEdgeEnabled: boolean;
   documentCacheEdgeEnabled: boolean;
+  /** Set by the Cloudflare Worker when it turned the edge cache off. */
+  documentCacheDisabledReason?: DocumentCacheDisabledReason;
   internalSigningSecret?: string;
   documentUploadMaxTtlSeconds: number;
   documentArtifactMaxTtlSeconds: number;
@@ -300,6 +310,9 @@ export function parseConfig(
     asyncTaskEdgeEnabled: parsed.ASYNC_TASK_EDGE_ENABLED,
     artifactEdgeEnabled: parsed.ARTIFACT_EDGE_ENABLED,
     documentCacheEdgeEnabled: parsed.DOCUMENT_CACHE_EDGE_ENABLED,
+    ...(parsed.DOCUMENT_CACHE_DISABLED_REASON === undefined || parsed.DOCUMENT_CACHE_EDGE_ENABLED
+      ? {}
+      : { documentCacheDisabledReason: parsed.DOCUMENT_CACHE_DISABLED_REASON }),
     ...(parsed.GROUNDLANE_INTERNAL_SIGNING_SECRET === undefined
       ? {}
       : { internalSigningSecret: parsed.GROUNDLANE_INTERNAL_SIGNING_SECRET }),

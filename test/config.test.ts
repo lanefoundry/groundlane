@@ -116,6 +116,26 @@ void test("parseConfig enables only explicit edge storage modes", () => {
   }), /GROUNDLANE_INTERNAL_SIGNING_SECRET/u);
 });
 
+void test("parseConfig keeps the Worker's document cache disabled reason only while the cache is off", () => {
+  assert.equal(
+    parseConfig({ GROUNDLANE_AUTH_TOKEN: token, DOCUMENT_CACHE_DISABLED_REASON: "missing_signing_secret" })
+      .documentCacheDisabledReason,
+    "missing_signing_secret",
+  );
+  assert.equal(parseConfig({ GROUNDLANE_AUTH_TOKEN: token, DOCUMENT_CACHE_DISABLED_REASON: "" })
+    .documentCacheDisabledReason, undefined);
+  assert.equal(parseConfig({
+    GROUNDLANE_AUTH_TOKEN: token,
+    DOCUMENT_CACHE_EDGE_ENABLED: "true",
+    GROUNDLANE_INTERNAL_SIGNING_SECRET: "internal-signing-secret-0123456789",
+    DOCUMENT_CACHE_DISABLED_REASON: "config_disabled",
+  }).documentCacheDisabledReason, undefined);
+  assert.throws(() => parseConfig({
+    GROUNDLANE_AUTH_TOKEN: token,
+    DOCUMENT_CACHE_DISABLED_REASON: "because",
+  }), /DOCUMENT_CACHE_DISABLED_REASON|Invalid/u);
+});
+
 void test("parseSearchMonthlyRequestBudgets validates provider names and duplicates", () => {
   assert.deepEqual(parseSearchMonthlyRequestBudgets("tavily:10,serpapi:0,searchapi:2,linkup:3,keenable:4,tinyfish:5,serper:2,you:1"), {
     tavily: 10,
