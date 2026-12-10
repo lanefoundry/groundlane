@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Deploys no longer return about a minute of 401s while the container rolls
+  out. The rejection log added above showed the container refusing the
+  Worker's internal context as `expired`: the Worker minted the 30-second
+  context before waiting for a cold container to start, and the container
+  allowed no clock skew on `iat`. The Worker now mints after the container is
+  up, and the container tolerates 5 s of skew on `iat` (reported as
+  `not_yet_valid` beyond that); expiry gets no allowance.
 - The container now records why its listener rejected a request: a
   `container_auth_rejected` log line and a `groundlane_errors` row with tool
   `container_auth`, the auth profile as the stage and the reason code (for
